@@ -1,0 +1,16 @@
+[package]
+name = "janus-linux"
+description = "Linux-Backend für Janus: AT-SPI (Gerüst)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../../crates/janus-core" }
+
+# Für die echte Umsetzung (siehe PLAN.md) kommen hinzu:
+# atspi = { version = "...", features = ["tokio"] }
+# zbus = "..."
+# tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

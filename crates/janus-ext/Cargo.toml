@@ -1,0 +1,12 @@
+[package]
+name = "janus-ext"
+description = "Erweiterungen für Janus anlegen, bauen, installieren / create, build, install Janus extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../janus-core" }
+janus-extension = { path = "../janus-extension" }

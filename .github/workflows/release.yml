@@ -1,0 +1,54 @@
+# Baut bei jeder neuen Version die Installationsdatei (.run, mit Wine-Brücke),
+# die Pakete .deb und .rpm und eine Zip-Datei mit dem Quellcode und hängt
+# alles an ein GitHub-Release.
+#
+# Auslösen: eine Versionsmarke hochladen, z. B.
+#   git tag v1.0.0-beta.2 && git push origin v1.0.0-beta.2
+# Marken mit "beta" oder "rc" werden als Vorabversion veröffentlicht.
+name: Veröffentlichen
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  veroeffentlichen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust und Windows-Ziel für die Wine-Brücke
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 rpm
+      - name: Version prüfen
+        run: |
+          VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Marke $GITHUB_REF_NAME passt nicht zur Version $VERSION in Cargo.toml"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Tests
+        run: cargo test --workspace
+      - name: Installationsdatei bauen
+        run: ./scripts/build-run.sh
+      - name: Pakete .deb und .rpm
+        run: ./scripts/build-packages.sh -o -m
+      - name: Zip mit dem Quellcode
+        run: git archive --format=zip --prefix=janus/ -o "dist/janus-$VERSION.zip" HEAD
+      - name: Release anlegen und Dateien anhängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""
+          case "$VERSION" in *beta*|*rc*|*alpha*) PRE="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" $PRE \
+            --title "Janus $VERSION" \
+            --notes "Installieren: sh janus-$VERSION-linux-x86_64.run (als normaler Benutzer) oder das Paket: sudo apt install ./janus_*.deb bzw. sudo dnf install ./janus-*.rpm. Quellcode: janus-$VERSION.zip." \
+            dist/*.run dist/*.deb dist/*.rpm "dist/janus-$VERSION.zip"

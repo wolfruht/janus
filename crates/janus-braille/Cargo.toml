@@ -1,0 +1,16 @@
+[package]
+name = "janus-braille"
+description = "Braille-Ausgabe für Janus über BrlAPI (BRLTTY) und Konsole"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Ohne Wirkung mehr: Janus spricht BrlAPI selbst (nur noch für alte Skripte).
+brlapi = []
+
+[dependencies]
+janus-core = { path = "../janus-core" }

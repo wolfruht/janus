@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/janus-core",
+    "crates/janus-speech",
+    "crates/janus-braille",
+    "crates/janus-sound",
+    "crates/janus",
+    "crates/janus-settings",
+    "crates/janus-extension",
+    "crates/janus-ext",
+    "extensions/clock",
+    "backends/janus-linux",
+    "backends/janus-windows",
+    "bridge/janus-wine-bridge",
+]
+
+[workspace.package]
+version = "1.0.0-beta.11"
+edition = "2021"
+license = "GPL-3.0-or-later"
+authors = ["Wolfram"]
+repository = "https://github.com/DEIN-NAME/janus"
+rust-version = "1.75"

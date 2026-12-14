@@ -1,0 +1,32 @@
+#!/bin/sh
+# Läuft als Benutzer des Anmeldebildschirms (meist "lightdm") in dessen
+# Sitzung, mit dessen DISPLAY und D-Bus. Startet Janus im Hintergrund,
+# dann den eigentlichen Anmeldebildschirm. Endet der Anmeldebildschirm
+# (nach dem Anmelden), wird Janus beendet, damit es die Tastatur freigibt.
+JANUS="${JANUS_BIN:-/usr/local/bin/janus}"
+[ -x "$JANUS" ] || JANUS=/usr/bin/janus
+LOG="${JANUS_GREETER_LOG:-${HOME:-/tmp}/janus-login.log}"
+OFF="${JANUS_GREETER_OFF:-/etc/janus/login-screen-off}"
+OLD_OFF=/etc/janus/anmeldebildschirm-aus
+
+# Ohne Session-Bus einen eigenen starten (AT-SPI braucht ihn).
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${JANUS_INNER_DBUS:-}" ] \
+    && command -v dbus-run-session > /dev/null 2>&1; then
+    JANUS_INNER_DBUS=1 exec dbus-run-session -- "$0" "$@"
+fi
+
+JPID=""
+if [ -x "$JANUS" ] && [ ! -e "$OFF" ] && [ ! -e "$OLD_OFF" ]; then
+    "$JANUS" --login-screen --while-pid $$ < /dev/null > "$LOG" 2>&1 &
+    JPID=$!
+fi
+stop_janus() {
+    [ -n "$JPID" ] && kill "$JPID" 2> /dev/null
+    JPID=""
+}
+trap stop_janus EXIT HUP INT TERM
+
+"$@"
+STATUS=$?
+stop_janus
+exit $STATUS

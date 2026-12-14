@@ -1,0 +1,19 @@
+#!/bin/sh
+# LightDM "greeter-wrapper" für Janus.
+#
+# LightDM startet den Anmeldebildschirm über dieses Skript. Es startet den
+# Anmeldebildschirm IMMER – auch wenn mit Janus etwas nicht stimmt. Gab es
+# vorher schon einen greeter-wrapper (bei Ubuntu/Mint startet er den D-Bus
+# des Anmeldebildschirms), wird er weiterhin benutzt.
+INNER="${JANUS_GREETER_INNER:-/usr/local/lib/janus/janus-greeter-inner}"
+ORIG_FILE="${JANUS_GREETER_ORIG_FILE:-/etc/janus/greeter-wrapper.orig}"
+ORIG=""
+[ -r "$ORIG_FILE" ] && ORIG="$(head -n 1 "$ORIG_FILE")"
+
+if [ ! -x "$INNER" ]; then
+    # Janus fehlt: den Anmeldebildschirm ganz normal starten.
+    if [ -n "$ORIG" ] && [ -x "$ORIG" ]; then exec "$ORIG" "$@"; fi
+    exec "$@"
+fi
+if [ -n "$ORIG" ] && [ -x "$ORIG" ]; then exec "$ORIG" "$INNER" "$@"; fi
+exec "$INNER" "$@"

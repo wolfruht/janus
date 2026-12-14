@@ -1,0 +1,30 @@
+# Prüft jeden Push und jeden Pull Request: Formatierung, Clippy, Tests.
+name: Prüfen
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust einrichten
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - name: Xvfb für den X11-Test
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+      - name: Formatierung
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace
+      - name: Einstellungsfenster (Beschriftungen, Tab-Reihenfolge, Speichern)
+        run: |
+          sudo apt-get install -y -qq libgtk-3-0t64
+          cargo build -p janus-settings
+          XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" xvfb-run -a ./target/debug/janus-settings --self-test
+          XDG_CONFIG_HOME="$RUNNER_TEMP/cfg" xvfb-run -a ./target/debug/janus-settings --offer-bridge --self-test

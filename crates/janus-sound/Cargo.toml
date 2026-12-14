@@ -1,0 +1,11 @@
+[package]
+name = "janus-sound"
+description = "Klangthemen für Janus: Töne für Rollen, Zustände und Ereignisse (WAV/OGG)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../janus-core" }

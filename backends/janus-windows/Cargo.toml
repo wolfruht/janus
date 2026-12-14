@@ -1,0 +1,15 @@
+[package]
+name = "janus-windows"
+description = "Windows-Backend für Janus: UI Automation (Gerüst)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../../crates/janus-core" }
+
+# Für die echte Umsetzung (siehe PLAN.md) kommt hinzu, nur unter Windows:
+# [target.'cfg(windows)'.dependencies]
+# windows = { version = "...", features = ["Win32_UI_Accessibility", "Win32_System_Com"] }

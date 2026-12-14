@@ -1,0 +1,24 @@
+# Gebaute Dateien (cargo)
+/target
+**/target
+
+# Installationsdateien und Pakete (werden mit scripts/build-run.sh erzeugt)
+/dist
+*.run
+*.zip
+*.janus-extension
+
+# Sicherung vom Aktualisierungsskript
+/janus.vorher
+
+# Protokolle und Zwischenstände, können Bildschirminhalte enthalten
+janus-protokoll*.txt
+*.log
+*.ini.neu
+
+# Editoren und Systemdateien
+*~
+*.swp
+.vscode/
+.idea/
+.DS_Store

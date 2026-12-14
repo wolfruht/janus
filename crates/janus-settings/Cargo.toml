@@ -1,0 +1,11 @@
+[package]
+name = "janus-settings"
+description = "Einstellungsfenster für Janus (GTK3, ohne externe Crates)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+janus-core = { path = "../janus-core" }
+janus-speech = { path = "../janus-speech" }
+janus-sound = { path = "../janus-sound" }

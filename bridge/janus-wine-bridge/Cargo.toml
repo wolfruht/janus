@@ -1,0 +1,20 @@
+[package]
+name = "janus-wine-bridge"
+description = "Wine-Brücke für Janus: liest Windows-Programme in Wine aus und meldet sie an Janus unter Linux"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../../crates/janus-core" }
+
+[features]
+# Nur zum Prüfen unter Linux: übersetzt die Windows-Schicht mit, ohne sie zu
+# linken (`cargo check --features win32-pruefen`). Unter Windows ist sie immer dabei.
+win32-pruefen = []
+
+[[bin]]
+name = "janus-wine-bridge"
+path = "src/main.rs"

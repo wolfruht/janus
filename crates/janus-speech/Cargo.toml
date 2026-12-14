@@ -1,0 +1,11 @@
+[package]
+name = "janus-speech"
+description = "Sprachausgaben für Janus: Speech Dispatcher (SSIP) und Konsole"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../janus-core" }

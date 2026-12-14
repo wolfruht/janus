@@ -1,0 +1,21 @@
+[package]
+name = "janus"
+description = "Janus – ein Screenreader für Linux und Windows (Prototyp)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# Ohne Wirkung mehr: Braille über BRLTTY ist immer dabei (reines Rust).
+brlapi = ["janus-braille/brlapi"]
+
+[dependencies]
+janus-core = { path = "../janus-core" }
+janus-speech = { path = "../janus-speech" }
+janus-braille = { path = "../janus-braille" }
+janus-sound = { path = "../janus-sound" }
+janus-linux = { path = "../../backends/janus-linux" }
+janus-windows = { path = "../../backends/janus-windows" }

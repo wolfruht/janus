@@ -1,0 +1,11 @@
+[package]
+name = "janus-extension"
+description = "Hilfspaket für Erweiterungen von Janus / helper crate for Janus extensions (API 1)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../janus-core" }
