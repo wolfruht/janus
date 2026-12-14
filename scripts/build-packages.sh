@@ -157,6 +157,18 @@ Terminal=false
 Categories=Accessibility;Settings;
 Keywords=Screenreader;Wine;Windows;Brücke;Bridge;
 EOF
+cat > "$ROOT/usr/share/applications/janus-update.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Janus aktualisieren
+Name[en]=Janus update
+Comment=Neuere Version von Janus suchen und installieren (Downloads oder GitHub)
+Comment[en]=Find and install a newer version of Janus (Downloads or GitHub)
+Exec=janus --update --wait
+Terminal=true
+Categories=Accessibility;System;
+Keywords=Screenreader;Update;Aktualisieren;Aktualisierung;Version;
+EOF
 cat > "$ROOT/usr/share/applications/janus-extensions.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -251,7 +263,7 @@ Depends: speech-dispatcher, at-spi2-core, libgtk-3-0t64 | libgtk-3-0
 Recommends: espeak-ng, brltty, pipewire-bin | pulseaudio-utils | alsa-utils, wine
 Section: misc
 Priority: optional
-Homepage: https://github.com/DEIN-NAME/janus
+Homepage: https://github.com/wolfruht/janus
 Description: Screenreader für Linux- und Windows-Programme (Wine)
  Janus liest Linux-Programme (AT-SPI) und Windows-Programme in Wine vor,
  mit Lesemodus, Braille über BRLTTY, Einführung mit Übungen,
@@ -287,7 +299,7 @@ Version:        $PKG_VERSION
 Release:        1
 Summary:        Screen reader for Linux and Windows programs (Wine)
 License:        GPL-3.0-or-later
-URL:            https://github.com/DEIN-NAME/janus
+URL:            https://github.com/wolfruht/janus
 Requires:       speech-dispatcher
 Requires:       at-spi2-core
 Requires:       gtk3

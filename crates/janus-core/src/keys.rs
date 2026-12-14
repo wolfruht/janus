@@ -222,6 +222,11 @@ fn is_janus_key(state: &State, c: u16) -> bool {
 pub fn on_key(state: &mut State, ev: KeyEvent) -> Vec<Effect> {
     let c = ev.code;
     let down = ev.value != 0;
+    // Ein Fokuswechsel nach dieser Taste kommt vom Programm, nicht vom
+    // Nachführen im Lesemodus (das setzt es gleich wieder).
+    if down && !(crate::browse::is_reading(state) && crate::browse::is_nav_key(c)) {
+        state.browse_focus.clear();
+    }
 
     // Loslassen: nur weiterreichen, was gedrückt weitergereicht wurde.
     if ev.value == 0 {

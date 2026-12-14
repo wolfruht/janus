@@ -14,7 +14,7 @@ Die Idee verbindet zwei Projekte:
 
 Dazu kommt **BRLTTY/BrlAPI** für Braillezeilen auf beiden Plattformen.
 
-> **Stand: 1.0.0-beta.11.** Janus startet **ohne Optionen** und richtet sich
+> **Stand: 1.0.0-beta.13.** Janus startet **ohne Optionen** und richtet sich
 > selbst ein. Es laufen: das **Auslesen echter Linux-Programme über AT-SPI**,
 > eine **globale Tastatur** mit Janus-Taste, der **Lese- und Fokusmodus für
 > Webseiten**, **Klangthemen**, die **Spracheingabe** (Sprachbefehle und Diktieren mit
@@ -53,7 +53,7 @@ janus/
 ├── system/             Startskripte für den Anmeldebildschirm (LightDM)
 └── scripts/            install.sh, update.sh, uninstall.sh, login-screen.sh,
                         install-voice.sh, install-wine-bridge.sh,
-                        console-autostart.sh, stage-source.sh, Tests
+                        console-autostart.sh, publish.sh, stage-source.sh, Tests
 ```
 
 Die vier Schnittstellen in `janus-core/src/platform.rs`:
@@ -73,11 +73,48 @@ also auch ohne Internetverbindung.
 ## Herunterladen und mitmachen
 
 Fertige Installationsdateien (`.run`, `.deb`, `.rpm`) und den Quellcode als Zip gibt es bei
-jeder Version unter **Releases** im GitHub-Repository. GitHub baut beide
+jeder Version unter **Releases** im GitHub-Repository
+<https://github.com/wolfruht/janus/releases>. GitHub baut beide
 selbst, sobald eine Versionsmarke hochgeladen wird
 (`.github/workflows/release.yml`); jeder Push wird außerdem
 automatisch geprüft (`.github/workflows/check.yml`). Wie man mitmacht,
 steht in `CONTRIBUTING.md`; Fehler meldet man über „Issues“.
+
+### Eine Version veröffentlichen (für den Betreuer)
+
+`scripts/publish.sh` erledigt alles in einem Rutsch: speichern (git
+commit), hochladen (git push), Versionsmarke setzen und hochladen und warten,
+bis GitHub das Release gebaut hat. Ob daraus eine **Vorabversion** oder eine
+**fertige Version** wird, steht in der Versionsnummer: alles mit Bindestrich
+(`1.0.0-beta.14`, `1.0.0-rc.1`) ist eine Vorabversion, `1.0.0` oder `1.2.3`
+eine fertige Version.
+
+```sh
+cd ~/rust-screenreader/janus            # dein Projektordner
+./scripts/publish.sh                    # die Version aus Cargo.toml veröffentlichen
+./scripts/publish.sh -v 1.0.0-beta.14   # nächste Beta: Version setzen, dann veröffentlichen
+./scripts/publish.sh -v 1.0.0-rc.1      # Veröffentlichungskandidat
+./scripts/publish.sh -v 1.0.0           # fertige Version
+./scripts/publish.sh ~/Downloads/janus.zip   # den Inhalt einer Zip-Datei veröffentlichen
+./scripts/publish.sh -n                 # Trockenlauf: nur zeigen, was passieren würde
+```
+
+`-v` ändert die Version in `Cargo.toml`, `Cargo.lock` und die Dateinamen in
+beiden READMEs. Mit einer Zip-Datei ersetzt das Skript die Projektdateien
+durch deren Inhalt (der Bauordner `target` bleibt) – so lassen sich auch
+ältere Versionen der Reihe nach veröffentlichen. Bevor etwas geändert wird,
+fragt das Skript bei GitHub nach: Eine schon veröffentlichte Version wird
+abgelehnt, bei einer, die nicht neuer als die neueste ist, fragt es nach. Es
+hält auch an, wenn für git keine E-Mail-Adresse eingetragen ist, denn sie
+steht bei jedem Commit.
+
+Weitere Optionen: `-y` fragt nichts, `-f` / `--erzwingen` überschreibt den
+Stand bei GitHub (etwa die README, die GitHub beim Anlegen des Repositorys
+erzeugt hat), `-W` wartet nicht auf GitHub, `-l de|en` wählt die Sprache.
+Gebraucht werden `git` und zum Warten `gh` (`sudo apt install git gh`,
+`gh auth login`). Während GitHub baut, meldet sich das Skript jede Minute;
+am Ende sagt es die Adresse des Releases oder zeigt die letzten Zeilen des
+Fehlers.
 
 ## Optionen beim Start (kurz und lang)
 
@@ -106,6 +143,7 @@ Option kurz (ein Strich, ein Buchstabe) und lang:
 | -u   | --exercises                  | Übungen starten                            |
 |      | --voice-status               | zeigen, was die Spracheingabe findet       |
 | -E   | --no-extensions              | ohne Erweiterungen starten                 |
+| -U   | --update                     | Janus aktualisieren (Downloads oder GitHub) |
 | -x   | --send BEFEHL                | Befehl an das laufende Janus schicken (auch über SSH) |
 | -R   | --remote                     | Fernsteuerung im Terminal                  |
 | -V   | --version                    | Version                                    |
@@ -123,7 +161,7 @@ Auch die Skripte haben Kurzformen: `install.sh -y -n -s -u`,
 Die einfachste Art: eine einzige Datei, die auf jeder Distribution läuft.
 
 ```sh
-sh janus-1.0.0-beta.11-linux-x86_64.run
+sh janus-1.0.0-beta.13-linux-x86_64.run
 ```
 
 Als normaler Benutzer starten, nicht mit sudo; der Installer fragt selbst nach
@@ -156,8 +194,8 @@ mit `JANUS_PAKETVERWALTUNG=pacman sh janus-….run` vorgeben.
 Entfernen: `/usr/local/share/janus/scripts/uninstall.sh` (siehe
 „Entfernen“ weiter unten).
 Eine neue Fassung installiert man einfach mit der neuen .run-Datei. Ist Janus
-schon installiert, fragt der Installer nach der Sprache „Janus von 1.0.0-beta.10
-auf 1.0.0-beta.11 aktualisieren?“. Bei derselben oder einer älteren Fassung
+schon installiert, fragt der Installer nach der Sprache „Janus von 1.0.0-beta.12
+auf 1.0.0-beta.13 aktualisieren?“. Bei derselben oder einer älteren Fassung
 warnt er und fragt mit „nein“ als Vorgabe.
 
 Die .run-Datei selbst bauen (im Projektordner):
@@ -176,9 +214,9 @@ Neben der .run-Datei gibt es Janus als Paket. Die Pakete installieren nach
 `/usr` (die .run-Datei und `install.sh` nach `/usr/local`):
 
 ```bash
-sudo apt install ./janus_1.0.0~beta.11_amd64.deb      # Debian, Ubuntu, Mint
-sudo dnf install ./janus-1.0.0~beta.11-1.x86_64.rpm   # Fedora, RHEL, Alma, Rocky
-sudo zypper install ./janus-1.0.0~beta.11-1.x86_64.rpm  # openSUSE
+sudo apt install ./janus_1.0.0~beta.13_amd64.deb      # Debian, Ubuntu, Mint
+sudo dnf install ./janus-1.0.0~beta.13-1.x86_64.rpm   # Fedora, RHEL, Alma, Rocky
+sudo zypper install ./janus-1.0.0~beta.13-1.x86_64.rpm  # openSUSE
 ```
 
 Die Paketverwaltung holt Speech Dispatcher, AT-SPI und GTK 3 von selbst und
@@ -187,7 +225,7 @@ gleich in die Gruppen `input` (globale Tastatur) und `brlapi` (Braille);
 danach einmal ab- und wieder anmelden. Die Regel für `/dev/uinput` und das
 Laden des Moduls bringt das Paket mit. Entfernen: `sudo apt remove janus`
 bzw. `sudo dnf remove janus`. Die Versionsnummer schreibt sich dort
-`1.0.0~beta.11`; die Tilde sorgt dafür, dass eine Beta vor 1.0.0 einsortiert
+`1.0.0~beta.13`; die Tilde sorgt dafür, dass eine Beta vor 1.0.0 einsortiert
 wird.
 
 Selbst bauen:
@@ -288,7 +326,39 @@ das Skript weist darauf hin. Bei GDM (GNOME) geht das bisher nicht.
 
 ### Aktualisieren
 
-Ist Janus schon installiert, reicht für eine neue Fassung:
+**Der einfachste Weg:** im Startmenü **Janus aktualisieren** (oder im
+Terminal `janus --update`). Der Updater
+
+1. sieht nach, wie Janus installiert ist (.deb, .rpm oder .run) und welche
+   Fassung läuft,
+2. sucht eine neuere Datei derselben Art im Ordner **Downloads** – also
+   einfach die neue `janus_…_amd64.deb` herunterladen – und in den Releases
+   des **GitHub-Repositorys** `wolfruht/janus` (Betas eingeschlossen; ein
+   anderes lässt sich im Register Allgemein eintragen),
+3. fragt „Janus von 1.0.0-beta.12 auf 1.0.0-beta.13 aktualisieren?“,
+4. lädt bei GitHub herunter und prüft die Prüfsumme (`SHA256SUMS` im
+   Release; stimmt sie nicht, wird nichts installiert),
+5. installiert mit `apt` (bzw. `dnf`, `zypper` oder dem .run-Installer) –
+   die Paketverwaltung fragt nach deinem Passwort –
+6. und startet Janus auf Wunsch neu. Einstellungen und Erweiterungen bleiben.
+
+`janus --update --check` schaut nur nach, `--yes` fragt nichts. Beim Start
+sieht Janus nach ein paar Sekunden selbst nach und sagt zum Beispiel
+„Janus 1.0.0-beta.13 liegt im Ordner Downloads. Aktualisieren: Startmenü,
+Janus aktualisieren.“ Abschalten im Register Allgemein („Beim Start nach
+neuen _Versionen sehen“) oder in `settings.ini`:
+
+```ini
+[Aktualisierung]
+repository = wolfruht/janus
+beim_start_pruefen = ja
+```
+
+`repository = keins` heißt: nur in Downloads suchen, nie ins Internet.
+Ein leerer Wert bedeutet das offizielle Repository `wolfruht/janus`.
+Fürs Internet braucht der Updater `curl`.
+
+**Aus dem Projektordner** (wer Janus aus dem Quellcode gebaut hat):
 
 ```sh
 ./scripts/update.sh ~/Downloads/janus.zip
@@ -776,7 +846,7 @@ Janus liest es also selbst vor. Register:
 | Braille    | Zeile verwenden, Textcursor zeigen, Beschriftung vor Feldern     |
 | Tastatur   | Janus-Taste, eigenes Alt+Tab, Tastaturecho (Zeichen/Wörter)      |
 | Klang      | Klangthema, Rollentöne                                           |
-| Allgemein  | Fenstertitel ansagen, Lesemodus beim Öffnen, Sprache von Janus |
+| Allgemein  | Fenstertitel ansagen, Lesemodus beim Öffnen, Fokus folgt dem Lesecursor, nach neuen Versionen sehen, GitHub-Repository, Jetzt aktualisieren, Sprache von Janus |
 | Wine       | Wine-Brücke an/aus, Wine-Programm, eigene Brücken-Datei, Protokoll, Installation anbieten, Installieren |
 | Sehen      | Fokusrahmen, Rahmenfarbe und -breite, Großschrift-Fenster, Schriftgröße, Farben |
 | Spracheingabe | Erkennung (Vosk/Whisper), Sprache, Modell-Dateien, bei Stille aufhören, Höchstdauer, Knopf zum Installieren |
@@ -987,12 +1057,23 @@ mit `lesemodus_beim_oeffnen = ja` unter `[Allgemein]` startet jedes Programm
 gleich im Lesemodus fürs ganze Fenster (Standard: an). Pfeil links/rechts
 liest zeichenweise, Pfeil hoch/runter geht von Element zu Element, so
 erreichst du auch Elemente, an die die Tab-Taste nicht kommt. Menüs und
-Eingabefelder schalten von selbst in den Fokusmodus. Für die echte Auswahl,
-etwa im Dateimanager, schaltest du mit Janus + Leertaste in den Fokusmodus;
-der nächste Druck beginnt dann mit dem kleinsten Bereich. Abschalten mit
+Eingabefelder schalten von selbst in den Fokusmodus. Abschalten mit
 `lesemodus_beim_oeffnen = nein` oder schneller mit **Janus + B**
 („Lesemodus beim Öffnen aus“ bzw. „an“); das wird gleich in
 der Einstellungsdatei gespeichert.
+
+**Der Systemfokus folgt dem Lesecursor** (wie bei NVDA, Standard: an). Steht
+der Lesecursor auf einem Element, das den Fokus haben kann – einer Datei im
+Dateimanager (PCManFM, Caja), einer Tabellenzelle, einem Listeneintrag,
+einem Schalter, einem Link –, setzt Janus den echten Fokus still mit dorthin,
+ohne doppelte Ansage und ohne den Lesemodus zu verlassen. Dann wirken Entf,
+das Kontextmenü, Strg+C oder F2 auf genau die Datei, auf der du stehst, und
+die Eingabetaste öffnet sie. Eingabefelder, Menüs und Terminals bekommen den
+Fokus so nicht, sonst wärst du ungewollt im Fokusmodus. Nimmt ein Programm
+den Fokus für einen Eintrag nicht an, wählt Janus ihn stattdessen über seine
+Liste aus. Abschalten im Einstellungsfenster (Register Allgemein, „Im
+Lesemodus folgt der S_ystemfokus dem Lesecursor“) oder mit
+`fokus_folgt_lesecursor = nein` unter `[Allgemein]`.
 
 Lesemodus, Bereiche und Vorlesen gelten genauso für Windows-Programme in Wine:
 Die Wine-Brücke liefert ihren Baum an denselben Kern.

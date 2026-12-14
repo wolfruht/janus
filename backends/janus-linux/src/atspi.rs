@@ -1492,6 +1492,55 @@ impl AtspiBackend {
         Ok(())
     }
 
+    /// Fokus setzen (Lesemodus: Fokus folgt dem Lesecursor, Eingabefelder).
+    /// Nimmt ein Element den Fokus nicht an (manche Symbol- und
+    /// Listenansichten), wird es über die Auswahl seiner Liste gewählt –
+    /// dann wirken Entf, Kontextmenü und Kopieren trotzdem auf diese Datei.
+    fn focus(&mut self, id: &NodeId) -> Result<(), BoxError> {
+        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = (bus.to_string(), path.to_string());
+        let wait = Duration::from_millis(800);
+        let conn = self.action_conn()?;
+        match conn.call_timeout(
+            &bus,
+            &path,
+            "org.a11y.atspi.Component",
+            "GrabFocus",
+            vec![],
+            wait,
+        ) {
+            Ok(v) if v.first().and_then(|x| x.as_bool()) != Some(false) => return Ok(()),
+            Err(e) if e.to_string().starts_with("Zeitlimit") => return Ok(()),
+            _ => {}
+        }
+        let index = conn
+            .call_timeout(&bus, &path, ACC, "GetIndexInParent", vec![], wait)?
+            .first()
+            .and_then(|v| v.as_i32())
+            .ok_or("GetIndexInParent")?;
+        let parent = conn.call_timeout(
+            &bus,
+            &path,
+            "org.freedesktop.DBus.Properties",
+            "Get",
+            vec![Value::str(ACC), Value::str("Parent")],
+            wait,
+        )?;
+        let (pb, pp) = parent
+            .first()
+            .and_then(|v| obj_ref(v.unwrap_variant()))
+            .ok_or("kein Elternobjekt")?;
+        conn.call_timeout(
+            &pb,
+            &pp,
+            "org.a11y.atspi.Selection",
+            "SelectChild",
+            vec![Value::I32(index)],
+            wait,
+        )?;
+        Ok(())
+    }
+
     /// Bildschirmrechteck für den Fokusrahmen (Koordinaten: Bildschirm).
     fn get_extents(&mut self, id: &NodeId) -> Result<(), BoxError> {
         const COORD_SCREEN: u32 = 0;
@@ -1652,7 +1701,7 @@ impl AccessibilityBackend for AtspiBackend {
     fn perform(&mut self, action: &Action) -> Result<(), BoxError> {
         let (id, iface, member, body) = match action {
             Action::Activate(id) => return self.activate(id),
-            Action::Focus(id) => (id, "org.a11y.atspi.Component", "GrabFocus", vec![]),
+            Action::Focus(id) => return self.focus(id),
             Action::LoadSubtree(id) => return self.load_subtree_async(id, false),
             Action::ReloadSubtree(id) => return self.load_subtree_async(id, true),
             Action::LoadChildren(id) => return self.load_children_async(id),

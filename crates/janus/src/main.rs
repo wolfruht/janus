@@ -8,6 +8,8 @@ mod extensions;
 mod keys;
 mod sim;
 #[cfg(unix)]
+mod update;
+#[cfg(unix)]
 mod voice;
 
 use janus_core::platform::{
@@ -875,6 +877,8 @@ Options, if you want something different (short or long):
   -x, --send COMMAND        send a command to the running Janus (also over
                             SSH) and show what Janus says, e.g.
                             janus --send title, janus --send say Hello
+  -U, --update              update Janus: newer version from the Downloads
+                            folder or from GitHub (--check only looks)
   -R, --remote              remote control session: one command per line,
                             real keys with #, everything Janus says appears
                             in the terminal (janus --send help lists them)
@@ -925,6 +929,8 @@ Optionen, falls man etwas anders haben will (kurz oder lang):
   -x, --send BEFEHL         Befehl an das laufende Janus schicken (auch über
                             SSH) und zeigen, was Janus sagt, z. B.
                             janus --send titel, janus --send sag Hallo
+  -U, --update              Janus aktualisieren: neuere Version aus dem
+                            Ordner Downloads oder von GitHub (--check schaut nur)
   -R, --remote              Fernsteuerung: ein Befehl pro Zeile, echte
                             Tasten mit #, alles Gesprochene steht im Terminal
                             (janus --send hilfe zeigt die Befehle)
@@ -950,6 +956,14 @@ fn main() {
     {
         remote_lang();
         std::process::exit(control::send_once(&raw[i + 1..]));
+    }
+    #[cfg(unix)]
+    if raw
+        .iter()
+        .any(|a| matches!(a.as_str(), "--update" | "--aktualisieren" | "-U"))
+    {
+        remote_lang();
+        std::process::exit(update::run(&raw));
     }
     if raw
         .iter()
@@ -1051,6 +1065,21 @@ fn main() {
         voice_tx: Some(tx.clone()),
         extensions: None,
     };
+    // Neuere Version da? Nach ein paar Sekunden still nachsehen und ansagen.
+    #[cfg(unix)]
+    if !has("--login-screen") && !simulated && settings.update.check_on_start {
+        let tx = tx.clone();
+        let repo = settings.update.repository.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            if let Some(c) = update::check_quietly(&repo) {
+                let _ = tx.send(Input::Event(janus_core::Event::Announcement {
+                    text: update::start_message(&c),
+                    important: false,
+                }));
+            }
+        });
+    }
     // Erweiterungen (nicht am Anmeldebildschirm, nicht mit -E).
     if !has("--login-screen") && !has("--no-extensions") {
         let mut host = extensions::Host::new(tx.clone());

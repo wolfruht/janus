@@ -174,6 +174,10 @@ struct Widgets {
     roles: W,
     titles: W,
     browse_open: W,
+    follow_focus: W,
+    upd_repo: W,
+    upd_check: W,
+    upd_now: W,
     wine: W,
     ui_lang: W,
     v_frame: W,
@@ -427,6 +431,9 @@ impl App {
         s.general.window_titles = self.on(self.w.titles);
         s.general.wine_bridge = self.on(self.w.wine);
         s.general.browse_on_open = self.on(self.w.browse_open);
+        s.general.focus_follows_browse = self.on(self.w.follow_focus);
+        s.update.repository = janus_core::settings::parse_repository(&self.text(self.w.upd_repo));
+        s.update.check_on_start = self.on(self.w.upd_check);
         s.general.language = match self.id(self.w.ui_lang).as_str() {
             "deutsch" => UiLanguage::German,
             "englisch" => UiLanguage::English,
@@ -616,6 +623,11 @@ fn open_install_terminal(name: &str) -> Result<(), String> {
         script.display().to_string().replace('\'', ""),
         close.replace('\'', "")
     );
+    open_terminal(&line).map_err(|e| e + " " + &script.display().to_string())
+}
+
+/// Einen Befehl in einem neuen Terminal ausführen (für Passwortfragen).
+fn open_terminal(line: &str) -> Result<(), String> {
     // (Programm, Schalter vor dem Befehl)
     let terminals: [(&str, &[&str]); 6] = [
         ("mate-terminal", &["--"]),
@@ -631,7 +643,7 @@ fn open_install_terminal(name: &str) -> Result<(), String> {
         }
         let ok = std::process::Command::new(term)
             .args(flags)
-            .args(["bash", "-c", &line])
+            .args(["bash", "-c", line])
             .spawn()
             .is_ok();
         if ok {
@@ -642,9 +654,18 @@ fn open_install_terminal(name: &str) -> Result<(), String> {
         "Kein Terminal gefunden. Bitte im Terminal starten:",
         "No terminal found. Please run in a terminal:",
     )
-    .to_string()
-        + " "
-        + &script.display().to_string())
+    .to_string())
+}
+
+extern "C" fn on_update_now(_w: W, _d: *mut c_void) {
+    let janus = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join("janus")))
+        .filter(|p| p.is_file())
+        .map_or_else(|| "janus".to_string(), |p| p.display().to_string());
+    if let Err(e) = open_terminal(&format!("'{}' --update --wait", janus.replace('\'', ""))) {
+        eprintln!("{e} janus --update");
+    }
 }
 
 extern "C" fn on_install_bridge(_w: W, _d: *mut c_void) {
@@ -847,6 +868,10 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
             roles: blank,
             titles: blank,
             browse_open: blank,
+            follow_focus: blank,
+            upd_repo: blank,
+            upd_check: blank,
+            upd_now: blank,
             wine: blank,
             ui_lang: blank,
             v_frame: blank,
@@ -1003,6 +1028,30 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
         ),
         s.general.browse_on_open,
     );
+    app.w.follow_focus = app.check(
+        tr(
+            "Im Lesemodus folgt der S_ystemfokus dem Lesecursor",
+            "In browse mode the s_ystem focus follows the browse cursor",
+        ),
+        s.general.focus_follows_browse,
+    );
+    app.w.upd_check = app.check(
+        tr(
+            "Beim Start nach neuen _Versionen sehen und sie ansagen",
+            "C_heck for updates at start and announce them",
+        ),
+        s.update.check_on_start,
+    );
+    app.w.upd_repo = app.entry(&janus_core::settings::repository_text(
+        &s.update.repository,
+        janus_core::i18n::language() == janus_core::i18n::Lang::De,
+    ));
+    // SAFETY: GTK ist initialisiert.
+    app.w.upd_now = unsafe {
+        (gtk.gtk_button_new_with_mnemonic)(
+            c(tr("_Jetzt aktualisieren …", "Update _now …")).as_ptr(),
+        )
+    };
     app.w.wine = app.check(
         tr(
             "Windows-Programme in Wine _lesen (Wine-Brücke, gilt nach einem Neustart von Janus)",
@@ -1237,6 +1286,26 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
         let mut p = page(g);
         wide(g, &mut p, app.w.titles);
         wide(g, &mut p, app.w.browse_open);
+        wide(g, &mut p, app.w.follow_focus);
+        wide(g, &mut p, app.w.upd_check);
+        row(
+            g,
+            &mut p,
+            tr(
+                "Git_Hub-Repository für Aktualisierungen (besitzer/name; keins = nur Downloads):",
+                "G_itHub repository for updates (owner/name; none = only Downloads):",
+            ),
+            app.w.upd_repo,
+        );
+        wide(g, &mut p, app.w.upd_now);
+        (g.g_signal_connect_data)(
+            app.w.upd_now,
+            c("clicked").as_ptr(),
+            on_update_now as *const c_void,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            0,
+        );
         row(
             g,
             &mut p,
@@ -1689,6 +1758,10 @@ fn access_test(gtk: &Gtk, dialog: W) -> i32 {
                 vec![
                     ("Fenstertitel", w.titles),
                     ("Lesemodus beim Öffnen", w.browse_open),
+                    ("Fokus folgt dem Lesecursor", w.follow_focus),
+                    ("Nach Versionen sehen", w.upd_check),
+                    ("GitHub-Repository", w.upd_repo),
+                    ("Jetzt aktualisieren", w.upd_now),
                     ("Sprache von Janus", w.ui_lang),
                 ],
                 vec![
@@ -1869,6 +1942,9 @@ fn self_test(gtk: &Gtk, start: &Settings) -> i32 {
         (gtk.gtk_spin_button_set_value)(a.w.vc_max, 45.0);
         (gtk.gtk_toggle_button_set_active)(a.w.vc_silence, 0);
         (gtk.gtk_toggle_button_set_active)(a.w.w_offer, 0);
+        (gtk.gtk_toggle_button_set_active)(a.w.follow_focus, 0);
+        (gtk.gtk_toggle_button_set_active)(a.w.upd_check, 0);
+        (gtk.gtk_entry_set_text)(a.w.upd_repo, c("wolfram/janus").as_ptr());
     });
     let s = with_app(|a| a.collect());
     if !save(&s) {
@@ -1887,6 +1963,9 @@ fn self_test(gtk: &Gtk, start: &Settings) -> i32 {
         && back.voice.max_seconds == 45
         && !back.voice.stop_on_silence
         && !back.wine.offer_install
+        && !back.general.focus_follows_browse
+        && !back.update.check_on_start
+        && back.update.repository == "wolfram/janus"
         && back == s;
     if ok {
         println!(

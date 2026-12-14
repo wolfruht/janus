@@ -267,6 +267,25 @@ if [ -f "$PROJECT/crates/janus-extension/Cargo.toml" ]; then
     root cp -r "$SRC_TMP/source" "$PREFIX/share/janus/source"
     rm -rf "$SRC_TMP"
 fi
+# Menüeintrag "Janus aktualisieren" (neu ab 1.0.0-beta.13)
+UPD_DESKTOP="$PREFIX/share/applications/janus-update.desktop"
+if [ ! -f "$UPD_DESKTOP" ]; then
+    if [ "$DRY" = 1 ]; then
+        echo "$(t "  würde $UPD_DESKTOP anlegen" "  would create $UPD_DESKTOP")"
+    else
+        printf '%s\n' '[Desktop Entry]
+Type=Application
+Name=Janus aktualisieren
+Name[en]=Janus update
+Comment=Neuere Version von Janus suchen und installieren (Downloads oder GitHub)
+Comment[en]=Find and install a newer version of Janus (Downloads or GitHub)
+Exec=janus --update --wait
+Terminal=true
+Categories=Accessibility;System;
+Keywords=Screenreader;Update;Aktualisieren;Aktualisierung;Version;' | "$SUDO" tee "$UPD_DESKTOP" > /dev/null
+        say "$(t "Neu im Startmenü: Janus aktualisieren." "New in the start menu: Janus update.")"
+    fi
+fi
 # Menüeintrag "Janus Erweiterung erstellen" (neu ab 1.0.0-beta.11)
 EXT_DESKTOP="$PREFIX/share/applications/janus-extensions.desktop"
 if [ ! -f "$EXT_DESKTOP" ]; then

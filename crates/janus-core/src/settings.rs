@@ -106,6 +106,9 @@ pub struct GeneralSettings {
     pub wine_bridge: bool,
     /// Jedes Programm beim Öffnen gleich im Lesemodus (ganzes Fenster).
     pub browse_on_open: bool,
+    /// Im Lesemodus geht der Systemfokus mit dem Lesecursor auf fokussierbare
+    /// Elemente (Dateien, Tabellenzellen, Schalter), wie bei NVDA.
+    pub focus_follows_browse: bool,
     pub language: UiLanguage,
 }
 
@@ -230,6 +233,61 @@ pub struct VoiceSettings {
     pub max_seconds: u32,
 }
 
+/// Repository with the official Janus releases.
+pub const DEFAULT_REPOSITORY: &str = "wolfruht/janus";
+
+/// Words meaning "no repository, only look in Downloads".
+const NO_REPOSITORY: [&str; 4] = ["none", "keins", "kein", "-"];
+
+/// Reads a repository value: empty = the official one, "none"/"keins" =
+/// none, otherwise "owner/name" (a github.com prefix is removed). Anything
+/// else falls back to the official repository.
+pub fn parse_repository(v: &str) -> String {
+    let v = v.trim();
+    if v.is_empty() {
+        return DEFAULT_REPOSITORY.to_string();
+    }
+    if NO_REPOSITORY.iter().any(|w| v.eq_ignore_ascii_case(w)) {
+        return String::new();
+    }
+    let r = v
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("github.com/")
+        .trim_end_matches('/')
+        .trim_end_matches(".git");
+    let ok = r.split('/').count() == 2
+        && !r.starts_with('/')
+        && !r.ends_with('/')
+        && r.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+        && !r.contains("..");
+    if ok {
+        r.to_string()
+    } else {
+        DEFAULT_REPOSITORY.to_string()
+    }
+}
+
+/// The text written for a repository: "none"/"keins" when there is none.
+pub fn repository_text(repository: &str, german: bool) -> String {
+    if repository.is_empty() {
+        if german { "keins" } else { "none" }.to_string()
+    } else {
+        repository.to_string()
+    }
+}
+
+/// Aktualisierung (`janus --update`, Startmenü „Janus aktualisieren“).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateSettings {
+    /// GitHub-Repository mit den Releases, "besitzer/name"; leer = nur im
+    /// Ordner Downloads suchen.
+    pub repository: String,
+    /// Beim Start von Janus nachsehen und eine neuere Version ansagen.
+    pub check_on_start: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub speech: SpeechSettings,
@@ -240,6 +298,7 @@ pub struct Settings {
     pub vision: VisionSettings,
     pub wine: WineSettings,
     pub voice: VoiceSettings,
+    pub update: UpdateSettings,
 }
 
 impl Default for Settings {
@@ -272,6 +331,7 @@ impl Default for Settings {
                 window_titles: true,
                 wine_bridge: true,
                 browse_on_open: true,
+                focus_follows_browse: true,
                 language: UiLanguage::Auto,
             },
             vision: VisionSettings {
@@ -298,6 +358,10 @@ impl Default for Settings {
                 recorder: String::new(),
                 stop_on_silence: true,
                 max_seconds: 30,
+            },
+            update: UpdateSettings {
+                repository: DEFAULT_REPOSITORY.to_string(),
+                check_on_start: true,
             },
         }
     }
@@ -400,6 +464,7 @@ impl Settings {
                     "sehen" | "vision" => "vision",
                     "wine" => "wine",
                     "spracheingabe" | "voice" | "voice input" => "voice",
+                    "aktualisierung" | "update" => "update",
                     _ => "",
                 };
                 continue;
@@ -470,6 +535,9 @@ impl Settings {
                     "general",
                     "lesemodus_beim_oeffnen" | "lesemodus_beim_öffnen" | "browse_on_open",
                 ) => s.general.browse_on_open = yes(v).unwrap_or(true),
+                ("general", "fokus_folgt_lesecursor" | "focus_follows_browse") => {
+                    s.general.focus_follows_browse = yes(v).unwrap_or(true)
+                }
                 ("general", "oberflaeche" | "oberfläche" | "interface_language") => {
                     s.general.language = match low.as_str() {
                         "deutsch" | "german" | "de" => UiLanguage::German,
@@ -508,6 +576,12 @@ impl Settings {
                 ("wine", "protokoll" | "log") => s.wine.log = yes(v).unwrap_or(true),
                 ("wine", "installation_anbieten" | "offer_install") => {
                     s.wine.offer_install = yes(v).unwrap_or(true)
+                }
+                ("update", "repository" | "repositorium") => {
+                    s.update.repository = parse_repository(v);
+                }
+                ("update", "beim_start_pruefen" | "beim_start_prüfen" | "check_on_start") => {
+                    s.update.check_on_start = yes(v).unwrap_or(true)
                 }
                 ("voice", "erkennung" | "engine") => {
                     s.voice.engine = match low.as_str() {
@@ -620,6 +694,8 @@ impl Settings {
              wine_bridge = {}\n\
              # start every program in browse mode (whole window)\n\
              browse_on_open = {}\n\
+             # browse mode: the system focus follows the browse cursor\n\
+             focus_follows_browse = {}\n\
              # language of Janus: auto, german, english\n\
              interface_language = {lang}\n",
             p.module,
@@ -636,6 +712,7 @@ impl Settings {
             yn(self.general.window_titles),
             yn(self.general.wine_bridge),
             yn(self.general.browse_on_open),
+            yn(self.general.focus_follows_browse),
         );
         let v = &self.vision;
         let colors = match v.colors {
@@ -687,7 +764,13 @@ impl Settings {
              # stop listening by itself after a pause in speaking\n\
              stop_on_silence = {}\n\
              # listen at most this many seconds, 5 to 120\n\
-             max_seconds = {}\n",
+             max_seconds = {}\n\
+             \n\
+             [Update]\n\
+             # GitHub repository with the releases (owner/name); none = only look in Downloads\n\
+             repository = {}\n\
+             # check for a newer version when Janus starts\n\
+             check_on_start = {}\n",
             yn(v.focus_frame),
             v.frame_color,
             v.frame_width,
@@ -706,6 +789,8 @@ impl Settings {
             self.voice.recorder,
             yn(self.voice.stop_on_silence),
             self.voice.max_seconds,
+            repository_text(&self.update.repository, false),
+            yn(self.update.check_on_start),
         )
     }
 
@@ -783,6 +868,8 @@ impl Settings {
              wine_bruecke = {}\n\
              # jedes Programm gleich im Lesemodus öffnen (ganzes Fenster)\n\
              lesemodus_beim_oeffnen = {}\n\
+             # Lesemodus: der Systemfokus folgt dem Lesecursor\n\
+             fokus_folgt_lesecursor = {}\n\
              # Sprache von Janus: automatisch, deutsch, englisch\n\
              oberflaeche = {lang}\n",
             p.module,
@@ -799,6 +886,7 @@ impl Settings {
             yn(self.general.window_titles),
             yn(self.general.wine_bridge),
             yn(self.general.browse_on_open),
+            yn(self.general.focus_follows_browse),
         );
         let v = &self.vision;
         let colors = match v.colors {
@@ -850,7 +938,13 @@ impl Settings {
              # nach einer Sprechpause von selbst aufhören zuzuhören\n\
              bei_stille_aufhoeren = {}\n\
              # höchstens so viele Sekunden zuhören, 5 bis 120\n\
-             hoechstdauer = {}\n",
+             hoechstdauer = {}\n\
+             \n\
+             [Aktualisierung]\n\
+             # GitHub-Repository mit den Releases (besitzer/name); keins = nur in Downloads suchen\n\
+             repository = {}\n\
+             # beim Start von Janus nach einer neueren Version sehen\n\
+             beim_start_pruefen = {}\n",
             yn(v.focus_frame),
             v.frame_color,
             v.frame_width,
@@ -869,6 +963,8 @@ impl Settings {
             self.voice.recorder,
             yn(self.voice.stop_on_silence),
             self.voice.max_seconds,
+            repository_text(&self.update.repository, true),
+            yn(self.update.check_on_start),
         )
     }
 }
@@ -876,6 +972,34 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repository_values() {
+        assert_eq!(parse_repository(""), "wolfruht/janus");
+        assert_eq!(parse_repository("keins"), "");
+        assert_eq!(parse_repository("None"), "");
+        assert_eq!(
+            parse_repository("https://github.com/anna/janus/"),
+            "anna/janus"
+        );
+        assert_eq!(parse_repository("github.com/anna/janus.git"), "anna/janus");
+        assert_eq!(parse_repository("a/b/c"), "wolfruht/janus");
+        assert_eq!(parse_repository("../x"), "wolfruht/janus");
+        assert_eq!(repository_text("", true), "keins");
+        assert_eq!(repository_text("", false), "none");
+        // no repository survives saving and loading
+        let mut s = Settings::default();
+        s.update.repository.clear();
+        for german in [true, false] {
+            let text = if german {
+                s.to_text_de()
+            } else {
+                s.to_text_en()
+            };
+            assert_eq!(Settings::parse(&text).update.repository, "");
+        }
+        assert_eq!(Settings::parse("").update.repository, "wolfruht/janus");
+    }
 
     #[test]
     fn round_trip() {
@@ -889,6 +1013,7 @@ mod tests {
         s.sound.roles = crate::RoleSounds::Instead;
         s.general.window_titles = false;
         s.general.browse_on_open = true;
+        s.general.focus_follows_browse = false;
         s.vision.focus_frame = true;
         s.vision.frame_color = "#00ff00".into();
         s.vision.frame_width = 9;
@@ -900,6 +1025,8 @@ mod tests {
         s.wine.log = false;
         s.general.language = UiLanguage::English;
         s.wine.offer_install = false;
+        s.update.repository = "wolfram/janus".into();
+        s.update.check_on_start = false;
         s.voice.engine = VoiceEngine::Whisper;
         s.voice.language = "de".into();
         s.voice.vosk_model = "/home/w/vosk-model-small-de-0.15".into();

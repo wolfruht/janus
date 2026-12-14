@@ -337,6 +337,14 @@ fn handle_app(
             vec![Value::Bool(true)]
         }
         ("org.a11y.atspi.Component", "GrabFocus") => {
+            println!(
+                "[Test-App] Fokus auf {}",
+                if obj.name.is_empty() {
+                    obj.text.unwrap_or(obj.path)
+                } else {
+                    obj.name
+                }
+            );
             s.focus = obj.path;
             vec![Value::Bool(true)]
         }

@@ -14,7 +14,7 @@ The idea combines two projects:
 
 On top of that comes **BRLTTY/BrlAPI** for braille displays on both platforms.
 
-> **Status: 1.0.0-beta.11.** Janus starts **without options** and sets itself
+> **Status: 1.0.0-beta.13.** Janus starts **without options** and sets itself
 > up. Working: **reading real Linux programs through AT-SPI**, a **global
 > keyboard** with a Janus key, **browse and focus mode for web pages**,
 > **sound themes**, **voice input** (voice commands and dictation with Vosk
@@ -53,7 +53,7 @@ janus/
 ├── system/             start scripts for the login screen (LightDM)
 └── scripts/            install.sh, update.sh, uninstall.sh, login-screen.sh,
                         install-voice.sh, install-wine-bridge.sh,
-                        console-autostart.sh, stage-source.sh, tests
+                        console-autostart.sh, publish.sh, stage-source.sh, tests
 ```
 
 The four interfaces in `janus-core/src/platform.rs`:
@@ -74,10 +74,44 @@ without an internet connection.
 
 Ready installation files (`.run`, `.deb`, `.rpm`) and the source code as a
 zip are attached to every version under **Releases** in the GitHub
-repository. GitHub builds them itself as soon as a version tag is pushed
+repository <https://github.com/wolfruht/janus/releases>. GitHub builds them itself as soon as a version tag is pushed
 (`.github/workflows/release.yml`); every push is also checked
 automatically (`.github/workflows/check.yml`). How to contribute is in
 `CONTRIBUTING.md`; report bugs through "Issues".
+
+### Publishing a version (for the maintainer)
+
+`scripts/publish.sh` does everything in one go: save (git commit), upload
+(git push), set the version tag, upload it and wait until GitHub has built
+the release. Whether it becomes a **pre-release** or a **final version** is
+decided by the version number: anything with a hyphen (`1.0.0-beta.14`,
+`1.0.0-rc.1`) is a pre-release, `1.0.0` or `1.2.3` is a final version.
+
+```sh
+cd ~/rust-screenreader/janus            # your project folder
+./scripts/publish.sh                    # publish the version in Cargo.toml
+./scripts/publish.sh -v 1.0.0-beta.14   # next beta: set the version, then publish
+./scripts/publish.sh -v 1.0.0-rc.1      # release candidate
+./scripts/publish.sh -v 1.0.0           # final version
+./scripts/publish.sh ~/Downloads/janus.zip   # publish the contents of a zip
+./scripts/publish.sh -n                 # dry run: only show what would happen
+```
+
+`-v` changes the version in `Cargo.toml`, `Cargo.lock` and the file names in
+both READMEs. With a zip file the script replaces the project files with its
+contents (the build folder `target` stays) – that way older versions can be
+published one after another. Before anything is changed, the script asks
+GitHub: a version that is already published is refused, and a version that
+is not newer than the newest one triggers a question. It also stops if no
+e-mail address is set for git, because it appears on every commit.
+
+Other options: `-y` asks nothing, `-f` / `--force` overwrites what is on
+GitHub (for example the README GitHub created when the repository was made),
+`-W` does not wait for GitHub, `-l de|en` chooses the language. Once set up
+it needs `git` and, for waiting, `gh` (`sudo apt install git gh`,
+`gh auth login`). While GitHub builds, the script reports every minute; at
+the end it says the address of the release or shows the last lines of the
+error.
 
 ## Start options (short and long)
 
@@ -106,6 +140,7 @@ short (one dash, one letter) and long:
 | -u    | --exercises                | start the exercises                        |
 |       | --voice-status             | show what voice input finds                |
 | -E    | --no-extensions            | start without extensions                   |
+| -U    | --update                   | update Janus (Downloads or GitHub)         |
 | -x    | --send COMMAND             | send a command to the running Janus (also over SSH) |
 | -R    | --remote                   | remote control session in the terminal     |
 | -V    | --version                  | version                                    |
@@ -122,7 +157,7 @@ The scripts have short forms too: `install.sh -y -n -s -u`, `update.sh -n`,
 The easiest way: a single file that runs on every distribution.
 
 ```sh
-sh janus-1.0.0-beta.11-linux-x86_64.run
+sh janus-1.0.0-beta.13-linux-x86_64.run
 ```
 
 Run it as a normal user, not with sudo; the installer asks for the password
@@ -153,7 +188,7 @@ manager can be forced with `JANUS_PAKETVERWALTUNG=pacman sh janus-….run`.
 To remove: `/usr/local/share/janus/scripts/uninstall.sh` (see "Uninstall"
 below). A new version is installed simply with the new .run file. If Janus
 is already installed, the installer asks after the language "Update Janus
-from 1.0.0-beta.10 to 1.0.0-beta.11?". For the same or an older version it
+from 1.0.0-beta.12 to 1.0.0-beta.13?". For the same or an older version it
 warns and asks with "no" as the default.
 
 Building the .run file yourself (in the project folder):
@@ -172,9 +207,9 @@ Besides the .run file, Janus comes as a package. The packages install to
 `/usr` (the .run file and `install.sh` to `/usr/local`):
 
 ```bash
-sudo apt install ./janus_1.0.0~beta.11_amd64.deb        # Debian, Ubuntu, Mint
-sudo dnf install ./janus-1.0.0~beta.11-1.x86_64.rpm     # Fedora, RHEL, Alma, Rocky
-sudo zypper install ./janus-1.0.0~beta.11-1.x86_64.rpm  # openSUSE
+sudo apt install ./janus_1.0.0~beta.13_amd64.deb        # Debian, Ubuntu, Mint
+sudo dnf install ./janus-1.0.0~beta.13-1.x86_64.rpm     # Fedora, RHEL, Alma, Rocky
+sudo zypper install ./janus-1.0.0~beta.13-1.x86_64.rpm  # openSUSE
 ```
 
 The package manager fetches Speech Dispatcher, AT-SPI and GTK 3 by itself and
@@ -183,7 +218,7 @@ to the groups `input` (global keyboard) and `brlapi` (braille) right away;
 log out and back in once afterwards. The package brings the rule for
 `/dev/uinput` and loading the module. To remove: `sudo apt remove janus` or
 `sudo dnf remove janus`, or `uninstall.sh`. The version is written
-`1.0.0~beta.11` there; the tilde makes a beta sort before 1.0.0.
+`1.0.0~beta.13` there; the tilde makes a beta sort before 1.0.0.
 
 Building them yourself:
 
@@ -281,7 +316,38 @@ script points that out. GDM (GNOME) is not supported yet.
 
 ### Updating
 
-If Janus is already installed, this is enough for a new version:
+**The easiest way:** in the start menu **Janus update** (or `janus --update`
+in a terminal). The updater
+
+1. checks how Janus is installed (.deb, .rpm or .run) and which version runs,
+2. looks for a newer file of the same kind in the **Downloads** folder – so
+   just download the new `janus_…_amd64.deb` – and in the releases of the
+   **GitHub repository** `wolfruht/janus` (betas included; another one can
+   be set on the tab General),
+3. asks "Update Janus from 1.0.0-beta.12 to 1.0.0-beta.13?",
+4. downloads from GitHub and checks the checksum (`SHA256SUMS` in the
+   release; if it does not match, nothing is installed),
+5. installs with `apt` (or `dnf`, `zypper` or the .run installer) – the
+   package manager asks for your password –
+6. and restarts Janus if you like. Settings and extensions stay.
+
+`janus --update --check` only looks, `--yes` asks nothing. At start Janus
+checks by itself after a few seconds and says for example "Janus
+1.0.0-beta.13 is in the Downloads folder. To update: start menu, Janus
+update." Switch it off on the tab General ("C_heck for updates at start") or
+in `settings.ini`:
+
+```ini
+[Update]
+repository = wolfruht/janus
+check_on_start = yes
+```
+
+`repository = none` means: only look in Downloads, never go to the
+internet. An empty value means the official repository `wolfruht/janus`.
+For the internet the updater needs `curl`.
+
+**From the project folder** (if you built Janus from source):
 
 ```sh
 ./scripts/update.sh ~/Downloads/janus.zip
@@ -759,7 +825,7 @@ it itself. Tabs:
 | Braille    | use the display, show the text cursor, label before fields       |
 | Keyboard   | Janus key, own Alt+Tab, typing echo (characters/words)           |
 | Sounds     | sound theme, role sounds                                         |
-| General    | announce window titles, browse mode on open, language of Janus   |
+| General    | announce window titles, browse mode on open, focus follows the browse cursor, check for updates, GitHub repository, update now, language of Janus |
 | Wine       | Wine bridge on/off, Wine program, own bridge file, log, offer to install, install |
 | Vision     | focus frame, frame colour and width, large print window, font size, colours |
 | Voice input | recognizer (Vosk/Whisper), language, model files, stop on silence, maximum time, install button |
@@ -890,11 +956,21 @@ Space switches to focus mode as usual.
 for the whole window (default: on). Left/Right arrow reads character by
 character, Up/Down arrow goes from element to element, so you also reach
 elements the Tab key does not get to. Menus and edit fields switch to focus
-mode by themselves. For the real selection, e.g. in the file manager, switch
-to focus mode with Janus + Space; the next press then starts with the
-smallest region. Turn it off with `browse_on_open = no` or faster with
+mode by themselves. Turn it off with `browse_on_open = no` or faster with
 **Janus + B** ("Browse mode on open off" or "on"); this is saved in the
 settings file right away.
+
+**The system focus follows the browse cursor** (like NVDA, default: on).
+When the browse cursor lands on an element that can have the focus – a file
+in the file manager (PCManFM, Caja), a table cell, a list entry, a button, a
+link – Janus quietly moves the real focus there too, without announcing it
+twice and without leaving browse mode. So Delete, the context menu, Ctrl+C
+or F2 act on exactly the file you are on, and Enter opens it. Edit fields,
+menus and terminals do not get the focus this way, otherwise you would end
+up in focus mode by accident. If a program does not accept the focus for an
+entry, Janus selects it through its list instead. Switch it off in the
+settings window (tab General, "In browse mode the s_ystem focus follows the
+browse cursor") or with `focus_follows_browse = no` under `[General]`.
 
 Browse mode, regions and reading apply to Windows programs in Wine just the
 same: the Wine bridge delivers its tree to the same core.

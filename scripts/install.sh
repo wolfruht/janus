@@ -39,6 +39,7 @@ SETTINGS_DESKTOP="$PREFIX/share/applications/janus-settings.desktop"
 EXERCISES_DESKTOP="$PREFIX/share/applications/janus-exercises.desktop"
 WINE_DESKTOP="$PREFIX/share/applications/janus-wine-bridge.desktop"
 EXT_DESKTOP="$PREFIX/share/applications/janus-extensions.desktop"
+UPD_DESKTOP="$PREFIX/share/applications/janus-update.desktop"
 AUTOSTART_FILE="$HOME/.config/autostart/janus.desktop"
 UDEV_RULE=/etc/udev/rules.d/99-janus-uinput.rules
 # Textkonsole: Leserechte auf /dev/vcsa* für den, der am Rechner sitzt.
@@ -231,7 +232,7 @@ if [ "$UNINSTALL" = 1 ]; then
     say "$(t "Janus wird entfernt." "Removing Janus.")"
     step "$(t "Programm und Klangthema entfernen" "Remove program and sound theme")"
     root rm -f "$BIN" "$DESKTOP_FILE" "$SETTINGS_BIN" "$SETTINGS_DESKTOP" "$EXERCISES_DESKTOP" "$WINE_DESKTOP" \
-        "$PREFIX/bin/janus-ext" "$EXT_DESKTOP"
+        "$PREFIX/bin/janus-ext" "$EXT_DESKTOP" "$UPD_DESKTOP"
     # frühere deutsche Dateinamen
     root rm -f "$PREFIX/bin/janus-einstellungen" "$PREFIX/share/applications/janus-einstellungen.desktop" \
         "$PREFIX/share/applications/janus-uebungen.desktop" "$PREFIX/share/applications/janus-wine-bruecke.desktop"
@@ -485,6 +486,16 @@ Exec=janus-settings --wine
 Terminal=false
 Categories=Accessibility;Settings;
 Keywords=Screenreader;Wine;Windows;Brücke;Bridge;'
+root_write "$UPD_DESKTOP" '[Desktop Entry]
+Type=Application
+Name=Janus aktualisieren
+Name[en]=Janus update
+Comment=Neuere Version von Janus suchen und installieren (Downloads oder GitHub)
+Comment[en]=Find and install a newer version of Janus (Downloads or GitHub)
+Exec=janus --update --wait
+Terminal=true
+Categories=Accessibility;System;
+Keywords=Screenreader;Update;Aktualisieren;Aktualisierung;Version;'
 root_write "$EXT_DESKTOP" '[Desktop Entry]
 Type=Application
 Name=Janus Erweiterung erstellen
@@ -505,7 +516,7 @@ Exec=janus --exercises
 Terminal=false
 Categories=Accessibility;Education;
 Keywords=Screenreader;Einführung;Übungen;Tutorial;Exercises;'
-say "$(t "Janus, Janus Einstellungen, Janus Übungen, Janus Wine-Brücke und Janus Erweiterung erstellen stehen jetzt im Startmenü unter Barrierefreiheit." "Janus, Janus Settings, Janus Exercises, Janus Wine bridge and Janus Create extension are now in the start menu under Accessibility.")"
+say "$(t "Janus, Janus Einstellungen, Janus Übungen, Janus Wine-Brücke, Janus Erweiterung erstellen und Janus aktualisieren stehen jetzt im Startmenü unter Barrierefreiheit." "Janus, Janus Settings, Janus Exercises, Janus Wine bridge, Janus Create extension and Janus update are now in the start menu under Accessibility.")"
 say "$(t "Die Einstellungen öffnest du auch mit Janus+J." "You can also open the settings with Janus+J.")"
 
 # ─────────────────────────── Rechte ───────────────────────────

@@ -4,7 +4,9 @@
 #
 # Auslösen: eine Versionsmarke hochladen, z. B.
 #   git tag v1.0.0-beta.2 && git push origin v1.0.0-beta.2
-# Marken mit "beta" oder "rc" werden als Vorabversion veröffentlicht.
+# Versionen mit Bindestrich (1.0.0-beta.14, 1.0.0-rc.1) werden als
+# Vorabversion veröffentlicht, 1.0.0 als fertige Version.
+# Am einfachsten: ./scripts/publish.sh
 name: Veröffentlichen
 
 on:
@@ -42,13 +44,18 @@ jobs:
         run: ./scripts/build-packages.sh -o -m
       - name: Zip mit dem Quellcode
         run: git archive --format=zip --prefix=janus/ -o "dist/janus-$VERSION.zip" HEAD
+      - name: Prüfsummen (für janus --update)
+        run: |
+          cd dist
+          sha256sum *.run *.deb *.rpm "janus-$VERSION.zip" > SHA256SUMS
       - name: Release anlegen und Dateien anhängen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           PRE=""
-          case "$VERSION" in *beta*|*rc*|*alpha*) PRE="--prerelease" ;; esac
+          # Versions with a hyphen (1.0.0-beta.14, 1.0.0-rc.1) are pre-releases.
+          case "$VERSION" in *-*) PRE="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" $PRE \
             --title "Janus $VERSION" \
             --notes "Installieren: sh janus-$VERSION-linux-x86_64.run (als normaler Benutzer) oder das Paket: sudo apt install ./janus_*.deb bzw. sudo dnf install ./janus-*.rpm. Quellcode: janus-$VERSION.zip." \
-            dist/*.run dist/*.deb dist/*.rpm "dist/janus-$VERSION.zip"
+            dist/*.run dist/*.deb dist/*.rpm "dist/janus-$VERSION.zip" dist/SHA256SUMS

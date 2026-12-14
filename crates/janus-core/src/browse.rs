@@ -1275,7 +1275,42 @@ pub fn on_key(state: &mut State, c: u16, shift: bool) -> Option<Vec<Effect>> {
         code::T => jump(state, shift, "Tabelle", |i| i.role == Role::Table),
         _ => return None,
     };
+    let mut fx = fx;
+    if !matches!(c, code::ENTER | code::SPACE) {
+        fx.extend(follow_focus(state));
+    }
     Some(fx)
+}
+
+/// Bewegt diese Taste den Lesecursor (und damit ggf. den Fokus)?
+pub fn is_nav_key(c: u16) -> bool {
+    matches!(
+        c,
+        code::DOWN
+            | code::UP
+            | code::PAGEDOWN
+            | code::PAGEUP
+            | code::RIGHT
+            | code::LEFT
+            | code::HOME
+            | code::END
+            | code::H
+            | code::K
+            | code::F
+            | code::B
+            | code::E
+            | code::X
+            | code::R
+            | code::C
+            | code::G
+            | code::I
+            | code::L
+            | code::T
+            | code::LEFTSHIFT
+            | code::RIGHTSHIFT
+            | code::LEFTCTRL
+            | code::RIGHTCTRL
+    ) || (code::N1..=code::N6).contains(&c)
 }
 
 /// Strg+Pos1 / Strg+Ende im Lesemodus.
@@ -1286,7 +1321,65 @@ pub fn on_ctrl_key(state: &mut State, c: u16) -> Option<Vec<Effect>> {
     b.line = if c == code::HOME { lo } else { hi };
     b.col = 0;
     b.item = None;
-    Some(speak_line_fx(state))
+    let mut fx = speak_line_fx(state);
+    fx.extend(follow_focus(state));
+    Some(fx)
+}
+
+/// Systemfokus folgt dem Lesecursor (wie bei NVDA): Steht der Lesecursor auf
+/// einem Element, das den Fokus haben kann (Datei in der Liste, Tabellenzelle,
+/// Schalter, Link), bekommt es den echten Fokus. Dann wirken Entf, das
+/// Kontextmenü oder Strg+C auf genau dieses Element. Eingabefelder, Menüs und
+/// Terminals bekommen ihn nicht, sonst wäre man ungewollt im Fokusmodus.
+fn follow_focus(state: &mut State) -> Vec<Effect> {
+    if !state.settings.general.focus_follows_browse {
+        return vec![];
+    }
+    let Some(b) = state.browse.as_ref().filter(|b| !b.focus_mode) else {
+        return vec![];
+    };
+    let Some(line) = b.lines.get(b.line) else {
+        return vec![];
+    };
+    let start = b
+        .item
+        .and_then(|i| line.items.get(i))
+        .or_else(|| {
+            line.items
+                .iter()
+                .find(|it| !it.whole && it.start <= b.col && b.col < it.end)
+        })
+        // Sonst der Block der Zeile selbst (z. B. die Zelle mit dem
+        // Dateinamen), nicht die Tabelle oder Liste drumherum – die kommt
+        // beim Hochgehen ohnehin, falls nötig.
+        .map_or_else(|| line.node.clone(), |it| it.node.clone());
+    let mut cur = Some(start);
+    while let Some(c) = cur {
+        if c == b.doc {
+            break;
+        }
+        if let Some(n) = state.tree.get(&c) {
+            let skip =
+                editable(n) || matches!(n.role, Role::Menu | Role::MenuItem | Role::Terminal);
+            if n.states.contains(StateSet::FOCUSABLE) && !skip {
+                // Schon dort (und nicht gerade unterwegs woandershin)?
+                let settled = state.focus.as_ref() == Some(&c) && state.browse_focus.is_empty();
+                if settled || state.browse_focus.last() == Some(&c) {
+                    return vec![];
+                }
+                state.browse_focus.push(c.clone());
+                if state.browse_focus.len() > 8 {
+                    state.browse_focus.remove(0);
+                }
+                return vec![Effect::Platform(Action::Focus(c))];
+            }
+            if skip {
+                return vec![];
+            }
+        }
+        cur = state.tree.parent(&c).cloned();
+    }
+    vec![]
 }
 
 #[cfg(test)]
@@ -1715,6 +1808,121 @@ mod tests {
         let fx = reduce(&mut s, Command::RegionBrowseMode.into());
         assert_eq!(spoken(&fx), vec!["Fokusmodus"]);
         assert!(s.browse.is_none());
+    }
+
+    /// Wie PCManFM: Dateiliste als Tabelle mit fokussierbaren Zellen.
+    fn file_manager() -> State {
+        let mut s = State::new();
+        s.settings.general.browse_on_open = false;
+        add(&mut s, Node::new("app", Role::Application, "pcmanfm"), None);
+        add(
+            &mut s,
+            Node::new("win", Role::Window, "Dokumente"),
+            Some("app"),
+        );
+        add(
+            &mut s,
+            Node::new("path", Role::Edit, "Pfad").with_states(StateSet::FOCUSABLE),
+            Some("win"),
+        );
+        add(
+            &mut s,
+            Node::new("tab", Role::Table, "Dateien"),
+            Some("win"),
+        );
+        for (id, name) in [("c1", "brief.txt"), ("c2", "musik"), ("c3", "bilder")] {
+            add(
+                &mut s,
+                Node::new(id, Role::Cell, name).with_states(StateSet::FOCUSABLE),
+                Some("tab"),
+            );
+        }
+        reduce(&mut s, Event::FocusChanged(NodeId::new("c1")).into());
+        reduce(&mut s, Command::RegionBrowseMode.into());
+        reduce(&mut s, Event::SubtreeLoaded(NodeId::new("tab")).into());
+        s
+    }
+
+    fn focus_action(fx: &[Effect]) -> Option<NodeId> {
+        fx.iter().find_map(|e| match e {
+            Effect::Platform(Action::Focus(id)) => Some(id.clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn system_focus_follows_the_browse_cursor() {
+        let mut s = file_manager();
+        assert!(is_reading(&s));
+
+        let mut heard = String::new();
+        let mut focus = None;
+        for _ in 0..3 {
+            let fx = tap(&mut s, code::DOWN);
+            heard += &spoken(&fx).join(" ");
+            focus = focus.or(focus_action(&fx));
+            if focus_action(&fx).is_some() {
+                break;
+            }
+        }
+        assert_eq!(focus, Some(NodeId::new("c2")), "{heard}");
+        // Der Fokuswechsel kommt zurück: still, Lesemodus bleibt.
+        let fx = reduce(&mut s, Event::FocusChanged(NodeId::new("c2")).into());
+        assert!(spoken(&fx).is_empty(), "{:?}", spoken(&fx));
+        assert!(is_reading(&s));
+        assert_eq!(s.focus, Some(NodeId::new("c2")));
+
+        // Schnell zweimal weiter: späte Fokusmeldungen ziehen den Lesecursor
+        // nicht zurück.
+        let a = focus_action(&tap(&mut s, code::DOWN));
+        assert_eq!(a, Some(NodeId::new("c3")));
+        let up = focus_action(&tap(&mut s, code::UP));
+        assert_eq!(up, Some(NodeId::new("c2")));
+        let fx = reduce(&mut s, Event::FocusChanged(NodeId::new("c3")).into());
+        assert!(spoken(&fx).is_empty());
+        let fx = reduce(&mut s, Event::FocusChanged(NodeId::new("c2")).into());
+        assert!(spoken(&fx).is_empty());
+        assert!(is_reading(&s));
+
+        // Eine andere Taste (Tab): der nächste Fokus ist wieder echt.
+        tap(&mut s, code::TAB);
+        let fx = reduce(&mut s, Event::FocusChanged(NodeId::new("c1")).into());
+        assert!(spoken(&fx).join(" ").contains("brief.txt"));
+    }
+
+    #[test]
+    fn focus_does_not_follow_into_edit_fields_or_when_off() {
+        let mut s = file_manager();
+        s.settings.general.focus_follows_browse = false;
+        for _ in 0..3 {
+            assert_eq!(focus_action(&tap(&mut s, code::DOWN)), None);
+        }
+        // Das Pfad-Feld (Eingabefeld) bekommt den Fokus nie vom Lesecursor.
+        let mut s = State::new();
+        s.settings.general.browse_on_open = false;
+        add(&mut s, Node::new("app", Role::Application, "pcmanfm"), None);
+        add(
+            &mut s,
+            Node::new("win", Role::Window, "Dokumente"),
+            Some("app"),
+        );
+        add(
+            &mut s,
+            Node::new("ok", Role::Button, "OK").with_states(StateSet::FOCUSABLE),
+            Some("win"),
+        );
+        add(
+            &mut s,
+            Node::new("path", Role::Edit, "Pfad").with_states(StateSet::FOCUSABLE),
+            Some("win"),
+        );
+        reduce(&mut s, Event::FocusChanged(NodeId::new("ok")).into());
+        reduce(&mut s, Command::RegionBrowseMode.into());
+        reduce(&mut s, Event::SubtreeLoaded(NodeId::new("win")).into());
+        for _ in 0..3 {
+            let fx = tap(&mut s, code::DOWN);
+            assert_ne!(focus_action(&fx), Some(NodeId::new("path")));
+        }
     }
 
     #[test]

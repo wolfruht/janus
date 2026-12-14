@@ -32,6 +32,7 @@ pub mod settings;
 pub mod sounds;
 pub mod switcher;
 pub mod tree;
+pub mod version;
 pub mod vision;
 pub mod voice;
 

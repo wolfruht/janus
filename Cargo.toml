@@ -16,9 +16,9 @@ members = [
 ]
 
 [workspace.package]
-version = "1.0.0-beta.11"
+version = "1.0.0-beta.13"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["Wolfram"]
-repository = "https://github.com/DEIN-NAME/janus"
+repository = "https://github.com/wolfruht/janus"
 rust-version = "1.75"

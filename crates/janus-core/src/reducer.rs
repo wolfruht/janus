@@ -84,6 +84,10 @@ pub struct State {
     pub extensions: Vec<crate::extension::ExtCommand>,
     /// Welche Erweiterung welche Ereignisse bekommt.
     pub ext_events: Vec<(String, Vec<String>)>,
+    /// Janus hat den Systemfokus gerade dem Lesecursor nachgeführt: Der
+    /// zugehörige Fokuswechsel wird still übernommen (nicht nochmal ansagen,
+    /// nicht in den Fokusmodus springen).
+    pub browse_focus: Vec<NodeId>,
 }
 
 /// Vorderstes Fenster, wie es der Fenstermanager meldet.
@@ -664,8 +668,19 @@ fn on_focus(state: &mut State, id: NodeId) -> Vec<Effect> {
     }
     state.focus_since_foreground = true;
     state.echo_word.clear();
+    // Fokus folgt dem Lesecursor: Janus hat ihn selbst gesetzt und die
+    // Stelle schon vorgelesen.
+    let tree = &state.tree;
+    let from_browse = state
+        .browse_focus
+        .iter()
+        .position(|p| tree.is_ancestor_or_self(p, &id) || tree.is_ancestor_or_self(&id, p));
+    if let Some(i) = from_browse {
+        state.browse_focus.drain(..=i);
+    }
+    let from_browse = from_browse.is_some();
     // Die Zeile wurde gerade schon als Ganzes angesagt: nur Fokus übernehmen.
-    if state.last_row.as_ref() == Some(&id) {
+    if from_browse || state.last_row.as_ref() == Some(&id) {
         if let Some(old) = state.focus.take() {
             if let Some(n) = state.tree.get_mut(&old) {
                 n.states.remove(StateSet::FOCUSED);
