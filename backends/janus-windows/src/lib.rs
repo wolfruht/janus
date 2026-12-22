@@ -67,7 +67,7 @@ pub fn wine_version() -> Option<String> {
             let get: extern "C" fn() -> *const c_char = std::mem::transmute(f);
             let v = get();
             if v.is_null() {
-                return Some("unbekannt".into());
+                return Some(janus_core::i18n::tr("unbekannt", "unknown").into());
             }
             Some(CStr::from_ptr(v).to_string_lossy().into_owned())
         }
@@ -93,13 +93,21 @@ impl AccessibilityBackend for UiaBackend {
         //    Notification-Handler registrieren.
         // 3. Pro Anwendung einen "Outpost"-Thread, damit hängende Programme
         //    Janus nicht blockieren (Verbatim).
-        Err("UIA-Backend ist noch nicht umgesetzt (siehe backends/janus-windows/PLAN.md)".into())
+        Err(janus_core::i18n::tr(
+            "UIA-Backend ist noch nicht umgesetzt (siehe backends/janus-windows/PLAN.md)",
+            "UIA backend is not implemented yet (see backends/janus-windows/PLAN.md)",
+        )
+        .into())
     }
 
     fn perform(&mut self, action: &Action) -> Result<(), BoxError> {
         // Activate → InvokePattern.Invoke() bzw. TogglePattern.Toggle()
         // Focus    → IUIAutomationElement::SetFocus()
-        Err(format!("UIA: {action:?} noch nicht umgesetzt").into())
+        Err(janus_core::trf!(
+            "UIA: {action:?} noch nicht umgesetzt",
+            "UIA: {action:?} not implemented yet"
+        )
+        .into())
     }
 }
 

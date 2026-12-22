@@ -130,6 +130,10 @@ pub fn from_file_name(name: &str) -> Option<(Kind, Version)> {
             n = format!("{stem}{ext}");
         }
     }
+    // Das eigene Paket der Wine-Brücke ist kein Janus.
+    if n.starts_with("janus-wine-bridge") {
+        return None;
+    }
     if let Some(rest) = n
         .strip_prefix("janus_")
         .and_then(|r| r.strip_suffix(".deb"))
@@ -204,5 +208,12 @@ mod tests {
         );
         assert_eq!(from_file_name("janus.zip"), None);
         assert_eq!(from_file_name("janus-ext"), None);
+    }
+
+    #[test]
+    fn bridge_packages_are_not_janus() {
+        assert!(from_file_name("janus-wine-bridge_1.0.0~beta.21_amd64.deb").is_none());
+        assert!(from_file_name("janus-wine-bridge-1.0.0~beta.21-1.x86_64.rpm").is_none());
+        assert!(from_file_name("janus-wine-bridge-1.0.0-beta.21.exe").is_none());
     }
 }

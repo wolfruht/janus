@@ -31,6 +31,31 @@ Echte Tasten nachspielen (wie von der Tastatur, auch für den Lesemodus):
   #janus+space (Lese-/Fokusmodus)   #janus+tab   #janus+h (Hilfe)
   q   beenden,  h  Hilfe";
 
+/// Hilfe für die Befehle im Terminal, englisch.
+pub const HELP_EN: &str = "\
+Janus commands (type + Enter):
+  f   read focus                (NVDA: Insert+Tab)
+  t   read window title          (NVDA: Insert+T)
+  n   next object                (NVDA: Insert+Num6)
+  v   previous object            (NVDA: Insert+Num4)
+  e   parent object              (NVDA: Insert+Num8)
+  k   first child object         (NVDA: Insert+Num2)
+  z   navigator to the focus
+  a   activate navigator object  (NVDA: Insert+Num-Enter)
+  s   stop speech                (Ctrl)
+  <   >   scroll the braille display back/forward
+Keys to the application (simulation only):
+  tab, stab (Shift+Tab), space, alttab
+Replay real keys (like from the keyboard, also for browse mode):
+  #down  #up  #h  #shift+h  #k  #f  #e  #2  #enter  #tab  #esc
+  #janus+space (browse/focus mode)   #janus+tab   #janus+h (help)
+  q   quit,  h  help";
+
+/// Hilfe in der Sprache von Janus.
+pub fn help() -> &'static str {
+    janus_core::i18n::tr(HELP, HELP_EN)
+}
+
 /// Eine Zeile der Fernsteuerung (`janus --remote`, `janus --send`): ein
 /// Befehl als Wort, echte Tasten mit `#` oder `say Text`.
 #[derive(Debug, PartialEq, Eq)]
@@ -248,7 +273,7 @@ pub fn parse(line: &str) -> Key {
         "<" => Key::Janus(Command::BrailleScrollBack),
         "tab" => Key::App(AppKey::Tab),
         "stab" => Key::App(AppKey::ShiftTab),
-        "leer" | " " => Key::App(AppKey::Space),
+        "leer" | "space" | " " => Key::App(AppKey::Space),
         "alttab" => Key::App(AppKey::AltTab),
         "h" | "?" => Key::Help,
         "q" => Key::Quit,
@@ -270,7 +295,7 @@ impl ConsoleKeys {
 
 impl InputSource for ConsoleKeys {
     fn name(&self) -> &str {
-        "Konsole"
+        janus_core::i18n::tr("Konsole", "console")
     }
 
     fn start(&mut self, tx: Sender<Input>) -> Result<(), BoxError> {
@@ -298,16 +323,17 @@ impl InputSource for ConsoleKeys {
                         }
                         Key::App(k) => match &sim {
                             Some(s) => s.app_key(k),
-                            None => println!(
-                                "Diese Taste gibt es nur in der Simulation. Bitte die echte Tastatur benutzen."
+                            None => janus_core::println_tr!(
+                                "Diese Taste gibt es nur in der Simulation. Bitte die echte Tastatur benutzen.",
+                                "This key only exists in the simulation. Please use the real keyboard."
                             ),
                         },
-                        Key::Help => println!("{HELP}"),
+                        Key::Help => println!("{}", help()),
                         Key::Quit => {
                             let _ = tx.send(Input::Quit);
                             return;
                         }
-                        Key::Unknown => println!("Unbekannt. 'h' zeigt die Hilfe."),
+                        Key::Unknown => janus_core::println_tr!("Unbekannt. 'h' zeigt die Hilfe.", "Unknown. 'h' shows the help."),
                     }
                 }
                 // Eingabe zu Ende (z. B. Start aus dem Menü ohne Terminal):

@@ -52,14 +52,14 @@ macro_rules! gtk_api {
                     if !handle.is_null() { break; }
                 }
                 if handle.is_null() {
-                    return Err("GTK 3 (libgtk-3.so.0) nicht gefunden: sudo apt install libgtk-3-0".into());
+                    return Err(janus_core::i18n::tr("GTK 3 (libgtk-3.so.0) nicht gefunden: sudo apt install libgtk-3-0", "GTK 3 (libgtk-3.so.0) not found: sudo apt install libgtk-3-0").into());
                 }
                 Ok(Gtk { $($name: {
                     let sym = concat!(stringify!($name), "\0");
                     // SAFETY: Name nullterminiert; Signatur wie in den GTK-Headern.
                     let p = unsafe { dlsym(handle, sym.as_ptr() as *const c_char) };
                     if p.is_null() {
-                        return Err(format!("GTK-Funktion {} fehlt", stringify!($name)));
+                        return Err(janus_core::trf!("GTK-Funktion {} fehlt", "GTK function {} is missing", stringify!($name)));
                     }
                     unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($arg),*) $(-> $ret)?>(p) }
                 },)* })
@@ -172,6 +172,7 @@ struct Widgets {
     echo: W,
     theme: W,
     roles: W,
+    player: W,
     titles: W,
     browse_open: W,
     follow_focus: W,
@@ -428,6 +429,7 @@ impl App {
             "statt" => RoleSounds::Instead,
             _ => RoleSounds::Additional,
         };
+        s.sound.player = self.id(self.w.player);
         s.general.window_titles = self.on(self.w.titles);
         s.general.wine_bridge = self.on(self.w.wine);
         s.general.browse_on_open = self.on(self.w.browse_open);
@@ -469,9 +471,16 @@ impl App {
         s
     }
 
-    /// Einen Satz mit den eingestellten Werten sprechen.
+    /// Einen Satz mit den eingestellten Werten sprechen und den Startton mit
+    /// dem gewählten Abspielprogramm spielen.
     fn test_speech(&mut self) {
         let s = self.collect();
+        if !s.sound.theme.trim().is_empty() {
+            if let Ok(theme) = janus_sound::Theme::find(&s.sound.theme) {
+                let sounds = janus_sound::Sounds::with_player(theme, &s.sound.player);
+                let _ = sounds.play("start");
+            }
+        }
         if self.speech.is_none() {
             self.speech = SsipSpeech::connect_default().ok();
         }
@@ -608,6 +617,11 @@ fn install_script(name: &str) -> Option<std::path::PathBuf> {
 /// Öffnet ein Terminal mit dem Installationsskript der Wine-Brücke. Ein
 /// Terminal, weil das Skript nach dem Passwort und dem Quellcode fragt.
 fn open_install_terminal(name: &str) -> Result<(), String> {
+    open_install_terminal_with(name, &[])
+}
+
+/// Wie [`open_install_terminal`], mit Schaltern für das Skript.
+fn open_install_terminal_with(name: &str, args: &[&str]) -> Result<(), String> {
     let script = install_script(name).ok_or_else(|| {
         format!(
             "{} {name}",
@@ -619,8 +633,13 @@ fn open_install_terminal(name: &str) -> Result<(), String> {
         "Press Enter to close this window.",
     );
     let line = format!(
-        "bash '{}'; echo; read -r -p '{}' _",
+        "bash '{}' {}; echo; read -r -p '{}' _",
         script.display().to_string().replace('\'', ""),
+        args.iter()
+            .filter(|a| a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" "),
         close.replace('\'', "")
     );
     open_terminal(&line).map_err(|e| e + " " + &script.display().to_string())
@@ -701,7 +720,10 @@ fn offer_bridge(gtk: &Gtk, test: bool, given: Option<c_int>) -> i32 {
         keys.sort_unstable();
         keys.dedup();
         if keys.len() != n {
-            eprintln!("FEHLER: doppelte Buchstaben in der Frage nach der Wine-Brücke");
+            janus_core::eprintln_tr!(
+                "FEHLER: doppelte Buchstaben in der Frage nach der Wine-Brücke",
+                "ERROR: duplicate letters in the Wine bridge question"
+            );
             return 1;
         }
     }
@@ -716,10 +738,10 @@ fn offer_bridge(gtk: &Gtk, test: bool, given: Option<c_int>) -> i32 {
         (g.gtk_container_set_border_width)(area, 12);
         let text = tr(
             "Du hast ein Windows-Programm geöffnet. Damit Janus es vorlesen kann, braucht es die Wine-Brücke, und die ist noch nicht installiert.\n\n\
-             Jetzt installieren? Ein Terminal öffnet sich, lädt die nötigen Pakete und baut die Brücke; das dauert einige Minuten und fragt nach deinem Passwort. \
+             Jetzt installieren? Ein Terminal öffnet sich und holt die fertige Brücke passend zu deiner Janus-Version (aus dem Download-Ordner oder von GitHub, mit Prüfsumme). Gibt es keine, baut es die Brücke aus dem Quellcode; das dauert einige Minuten. Dabei fragt es nach deinem Passwort. \
              Danach wechselst du einfach wieder in das Windows-Programm, Janus startet die Brücke dann von selbst.",
             "You opened a Windows program. For Janus to read it, it needs the Wine bridge, and that is not installed yet.\n\n\
-             Install it now? A terminal opens, gets the packages it needs and builds the bridge; this takes a few minutes and asks for your password. \
+             Install it now? A terminal opens and fetches the ready bridge for your Janus version (from the Downloads folder or from GitHub, with checksum). If there is none, it builds the bridge from the source code; that takes a few minutes. It asks for your password. \
              Afterwards just switch back to the Windows program, Janus then starts the bridge by itself.",
         );
         let label = (g.gtk_label_new)(c(text).as_ptr());
@@ -766,8 +788,142 @@ fn offer_bridge(gtk: &Gtk, test: bool, given: Option<c_int>) -> i32 {
 }
 
 extern "C" fn on_install_voice(_w: W, _d: *mut c_void) {
-    if let Err(e) = open_install_terminal("install-voice.sh") {
+    // Die Einrichtung als eigenes Fenster (wie aus Janus mit Janus+V).
+    match std::env::current_exe() {
+        Ok(exe) => {
+            if let Err(e) = std::process::Command::new(exe)
+                .arg("--setup-voice")
+                .stdin(std::process::Stdio::null())
+                .spawn()
+            {
+                eprintln!("{e}");
+            }
+        }
+        Err(e) => eprintln!("{e}"),
+    }
+}
+
+const SETUP_WHISPER: c_int = 11;
+const SETUP_VOSK: c_int = 12;
+const SETUP_BOTH: c_int = 13;
+const SETUP_CANCEL: c_int = 14;
+
+/// Spracheingabe einrichten (`janus-settings --setup-voice`): von Janus
+/// geöffnet, wenn Janus+V noch keine Erkennung findet, aus dem Register
+/// Spracheingabe oder aus dem Startmenü. Fragt Whisper, Vosk oder beides
+/// (und größere Modelle), stellt die Erkennung ein und öffnet ein Terminal
+/// mit install-voice.sh.
+fn setup_voice(gtk: &Gtk, test: bool, given: Option<c_int>, large_given: bool) -> i32 {
+    let g = gtk;
+    let buttons = [
+        (tr("_Whisper einrichten", "Set up _Whisper"), SETUP_WHISPER),
+        (tr("_Vosk einrichten", "Set up _Vosk"), SETUP_VOSK),
+        (tr("_Beides", "_Both"), SETUP_BOTH),
+        (tr("Abbre_chen", "_Cancel"), SETUP_CANCEL),
+    ];
+    let large_label = tr(
+        "Größere, genauere Mode_lle (Whisper etwa 1,6 GB, Vosk etwa 1,9 GB)",
+        "_Larger, more accurate models (Whisper about 1.6 GB, Vosk about 1.9 GB)",
+    );
+    if test {
+        let mut keys: Vec<char> = buttons
+            .iter()
+            .map(|(l, _)| *l)
+            .chain([large_label])
+            .filter_map(|l| l.split('_').nth(1)?.chars().next())
+            .map(|c| c.to_lowercase().next().unwrap_or(c))
+            .collect();
+        let n = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        if keys.len() != n {
+            janus_core::eprintln_tr!(
+                "FEHLER: doppelte Buchstaben in der Einrichtung der Spracheingabe",
+                "ERROR: duplicate letters in the voice input setup"
+            );
+            return 1;
+        }
+    }
+    let status = voice_status();
+    // SAFETY: GTK ist initialisiert; alle Widgets frisch angelegt.
+    let (answer, large) = unsafe {
+        let d = (g.gtk_dialog_new)();
+        (g.gtk_window_set_title)(
+            d,
+            c(tr(
+                "Janus: Spracheingabe einrichten",
+                "Janus: set up voice input",
+            ))
+            .as_ptr(),
+        );
+        let area = (g.gtk_dialog_get_content_area)(d);
+        (g.gtk_container_set_border_width)(area, 12);
+        let text = format!(
+            "{}\n\n{status}",
+            tr(
+                "Mit der Spracheingabe sprichst du Befehle (Janus+V) oder diktierst Text (Janus+Umschalt+V). Erkannt wird ohne Internet auf diesem Rechner.\n\n\
+                 Whisper erkennt genauer, braucht etwa 500 MB und wird einmal gebaut; das dauert einige Minuten. Vosk ist schnell und klein, etwa 60 MB, erkennt aber ungenauer.\n\n\
+                 Ein Terminal öffnet sich, lädt alles herunter und fragt bei Bedarf nach deinem Passwort. Danach einfach Janus+V drücken; Janus muss nicht neu starten.",
+                "With voice input you speak commands (Janus+V) or dictate text (Janus+Shift+V). Recognition works offline on this computer.\n\n\
+                 Whisper is more accurate, needs about 500 MB and is built once; that takes a few minutes. Vosk is fast and small, about 60 MB, but less accurate.\n\n\
+                 A terminal opens, downloads everything and asks for your password if needed. Afterwards just press Janus+V; Janus does not need to restart.",
+            )
+        );
+        let label = (g.gtk_label_new)(c(&text).as_ptr());
+        (g.gtk_label_set_line_wrap)(label, 1);
+        (g.gtk_box_pack_start)(area, label, 1, 1, 6);
+        let check = (g.gtk_check_button_new_with_mnemonic)(c(large_label).as_ptr());
+        (g.gtk_toggle_button_set_active)(check, large_given as c_int);
+        (g.gtk_box_pack_start)(area, check, 0, 0, 6);
+        for (l, id) in buttons {
+            (g.gtk_dialog_add_button)(d, c(l).as_ptr(), id);
+        }
+        (g.gtk_dialog_set_default_response)(d, SETUP_WHISPER);
+        (g.gtk_window_set_default_size)(d, 520, -1);
+        let answer = if let Some(a) = given {
+            a
+        } else if test {
+            SETUP_CANCEL
+        } else {
+            (g.gtk_widget_show_all)(d);
+            (g.gtk_window_present)(d);
+            (g.gtk_dialog_run)(d)
+        };
+        let large = (g.gtk_toggle_button_get_active)(check) != 0;
+        (g.gtk_widget_destroy)(d);
+        (answer, large)
+    };
+    let (which, engine) = match answer {
+        SETUP_WHISPER => ("--whisper", janus_core::settings::VoiceEngine::Whisper),
+        SETUP_VOSK => ("--vosk", janus_core::settings::VoiceEngine::Vosk),
+        SETUP_BOTH => ("--both", janus_core::settings::VoiceEngine::Whisper),
+        _ => return 0,
+    };
+    // Die gewählte Erkennung gleich einstellen.
+    let mut s = Settings::load();
+    s.voice.engine = engine;
+    if let Err(e) = s.save() {
         eprintln!("{e}");
+    }
+    let lang = if janus_core::i18n::language() == janus_core::i18n::Lang::De {
+        "de"
+    } else {
+        "en"
+    };
+    let mut args = vec![which, "-y", "-l", lang];
+    if large {
+        args.push("--large");
+    }
+    if test {
+        println!("install-voice.sh {}", args.join(" "));
+        return 0;
+    }
+    match open_install_terminal_with("install-voice.sh", &args) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
     }
 }
 
@@ -866,6 +1022,7 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
             echo: blank,
             theme: blank,
             roles: blank,
+            player: blank,
             titles: blank,
             browse_open: blank,
             follow_focus: blank,
@@ -1014,6 +1171,40 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
         ],
         roles,
     );
+    let installed = |name: &str| {
+        if janus_sound::Backend::from_name(name).installed() {
+            String::new()
+        } else {
+            tr(" (nicht installiert)", " (not installed)").to_string()
+        }
+    };
+    let player_items: Vec<(String, String)> = vec![
+        (
+            "auto".into(),
+            tr(
+                "Automatisch (aplay, sonst pw-play, sonst paplay)",
+                "Automatic (aplay, else pw-play, else paplay)",
+            )
+            .into(),
+        ),
+        (
+            "aplay".into(),
+            format!("aplay (ALSA){}", installed("aplay")),
+        ),
+        (
+            "pw-play".into(),
+            format!("pw-play (PipeWire){}", installed("pw-play")),
+        ),
+        (
+            "paplay".into(),
+            format!("paplay (PulseAudio){}", installed("paplay")),
+        ),
+    ];
+    let pi: Vec<(&str, &str)> = player_items
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    app.w.player = app.combo(&pi, &s.sound.player);
     app.w.titles = app.check(
         tr(
             "_Fenstertitel ansagen, wenn ein Programm beim Wechsel nichts meldet",
@@ -1190,8 +1381,8 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
     app.w.vc_install = unsafe {
         (gtk.gtk_button_new_with_mnemonic)(
             c(tr(
-                "Vosk oder Whisper _installieren …",
-                "I_nstall Vosk or Whisper …",
+                "Spracheingabe e_inrichten (Whisper oder Vosk) …",
+                "S_et up voice input (Whisper or Vosk) …",
             ))
             .as_ptr(),
         )
@@ -1269,12 +1460,18 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
         let mut p = page(g);
         row(g, &mut p, tr("Klangt_hema:", "Sound t_heme:"), app.w.theme);
         row(g, &mut p, tr("Ro_llentöne:", "_Role sounds:"), app.w.roles);
+        row(
+            g,
+            &mut p,
+            tr("Abspielprogra_mm:", "Playback progra_m:"),
+            app.w.player,
+        );
         note(
             g,
             &mut p,
             tr(
-                "Ein anderes Klangthema gilt nach einem Neustart von Janus.",
-                "A different sound theme applies after restarting Janus.",
+                "Ein anderes Klangthema oder Abspielprogramm gilt nach einem Neustart von Janus. „Testen“ spielt den Startton mit dem gewählten Programm. Geht ein Programm nicht, nimmt Janus von selbst das nächste.",
+                "A different sound theme or playback program applies after restarting Janus. \"Test\" plays the start sound with the chosen program. If a program does not work, Janus takes the next one by itself.",
             ),
         );
         (g.gtk_notebook_append_page)(
@@ -1354,8 +1551,8 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
             g,
             &mut p,
             tr(
-                "Der Knopf öffnet ein Terminal und baut die Brücke aus dem Quellcode (janus.zip); dafür werden rustup und mingw bei Bedarf nachinstalliert. Janus findet die neue Brücke ohne Neustart.",
-                "The button opens a terminal and builds the bridge from the source code (janus.zip); rustup and mingw are installed if needed. Janus finds the new bridge without a restart.",
+                "Der Knopf öffnet ein Terminal und holt die fertige Brücke (Paket janus-wine-bridge oder aus dem GitHub-Release); gibt es keine, baut er sie aus dem Quellcode und installiert dafür rustup und mingw bei Bedarf. Janus findet die neue Brücke ohne Neustart.",
+                "The button opens a terminal and fetches the ready bridge (package janus-wine-bridge or from the GitHub release); if there is none, it builds it from the source code and installs rustup and mingw if needed. Janus finds the new bridge without a restart.",
             ),
         );
         let clicked = c("clicked");
@@ -1473,8 +1670,8 @@ fn build(gtk: &'static Gtk, s: &Settings) -> W {
             g,
             &mut p,
             tr(
-                "Der Knopf öffnet ein Terminal und lädt Vosk oder Whisper mit einem Modell nach ~/.local/share/janus/voice. Beides arbeitet ohne Internet auf diesem Rechner; nichts wird gespeichert.",
-                "The button opens a terminal and downloads Vosk or Whisper with a model to ~/.local/share/janus/voice. Both work offline on this computer; nothing is stored.",
+                "Der Knopf fragt, ob Whisper, Vosk oder beides eingerichtet werden soll, und öffnet dann ein Terminal, das alles nach ~/.local/share/janus/voice lädt. Beides arbeitet ohne Internet auf diesem Rechner; nichts wird gespeichert. Dieselbe Frage kommt auch, wenn Janus+V noch keine Erkennung findet.",
+                "The button asks whether to set up Whisper, Vosk or both, then opens a terminal that downloads everything to ~/.local/share/janus/voice. Both work offline on this computer; nothing is stored. The same question also comes when Janus+V finds no recognition yet.",
             ),
         );
         (g.g_signal_connect_data)(
@@ -1524,7 +1721,10 @@ fn save(s: &Settings) -> bool {
     match s.save() {
         Ok(_) => true,
         Err(e) => {
-            eprintln!("Einstellungen konnten nicht gespeichert werden: {e}");
+            janus_core::eprintln_tr!(
+                "Einstellungen konnten nicht gespeichert werden: {e}",
+                "Settings could not be saved: {e}"
+            );
             false
         }
     }
@@ -1545,7 +1745,10 @@ fn main() {
     };
     // SAFETY: GTK einmal im Hauptthread initialisieren.
     if unsafe { (gtk.gtk_init_check)(std::ptr::null_mut(), std::ptr::null_mut()) } == 0 {
-        eprintln!("GTK konnte nicht starten (kein Bildschirm? DISPLAY gesetzt?)");
+        janus_core::eprintln_tr!(
+            "GTK konnte nicht starten (kein Bildschirm? DISPLAY gesetzt?)",
+            "GTK could not start (no screen? DISPLAY set?)"
+        );
         std::process::exit(1);
     }
     if matches!(
@@ -1580,6 +1783,27 @@ fn main() {
                 _ => OFFER_LATER,
             });
         std::process::exit(offer_bridge(gtk, selftest, answer));
+    }
+    if args.iter().any(|a| a == "--setup-voice") {
+        janus_core::i18n::set_language(Settings::load().general.language.resolve());
+        // Für Tests: --answer whisper|vosk|both|cancel und --large.
+        let answer = args
+            .iter()
+            .position(|a| a == "--answer")
+            .and_then(|i| args.get(i + 1))
+            .map(|a| match a.as_str() {
+                "whisper" => SETUP_WHISPER,
+                "vosk" => SETUP_VOSK,
+                "both" => SETUP_BOTH,
+                _ => SETUP_CANCEL,
+            });
+        let large = args.iter().any(|a| a == "--large");
+        std::process::exit(setup_voice(
+            gtk,
+            selftest || answer.is_some(),
+            answer,
+            large,
+        ));
     }
     let start = Settings::load();
     janus_core::i18n::set_language(start.general.language.resolve());
@@ -1754,7 +1978,11 @@ fn access_test(gtk: &Gtk, dialog: W) -> i32 {
                     ("Alt+Tab", w.alt_tab),
                     ("Tastaturecho", w.echo),
                 ],
-                vec![("Klangthema", w.theme), ("Rollentöne", w.roles)],
+                vec![
+                    ("Klangthema", w.theme),
+                    ("Rollentöne", w.roles),
+                    ("Abspielprogramm", w.player),
+                ],
                 vec![
                     ("Fenstertitel", w.titles),
                     ("Lesemodus beim Öffnen", w.browse_open),
@@ -1862,8 +2090,9 @@ fn access_test(gtk: &Gtk, dialog: W) -> i32 {
             for (a, (na, ka)) in keys.iter().enumerate() {
                 for (nb_, kb) in keys.iter().skip(a + 1) {
                     if ka == kb && *ka != 0 && *ka != 0xffffff {
-                        eprintln!(
+                        janus_core::eprintln_tr!(
                             "FEHLER: Tastenkürzel doppelt auf Register {}: {na} und {nb_}",
+                            "ERROR: duplicate shortcut on tab {}: {na} and {nb_}",
                             i + 1
                         );
                         errors += 1;
@@ -1877,7 +2106,10 @@ fn access_test(gtk: &Gtk, dialog: W) -> i32 {
                 let n = (gtk.g_list_length)(list);
                 (gtk.g_list_free)(list);
                 if n == 0 {
-                    eprintln!("FEHLER: {name} hat keine Beschriftung für den Screenreader");
+                    janus_core::eprintln_tr!(
+                        "FEHLER: {name} hat keine Beschriftung für den Screenreader",
+                        "ERROR: {name} has no label for the screen reader"
+                    );
                     errors += 1;
                 }
             }
@@ -1898,8 +2130,9 @@ fn access_test(gtk: &Gtk, dialog: W) -> i32 {
             }
             for (k, (name, _)) in fields.iter().enumerate() {
                 if !reached[k] {
-                    eprintln!(
+                    janus_core::eprintln_tr!(
                         "FEHLER: {name} (Register {}) ist mit Tab nicht erreichbar",
+                        "ERROR: {name} (tab {}) cannot be reached with Tab",
                         i + 1
                     );
                     errors += 1;
@@ -1909,7 +2142,10 @@ fn access_test(gtk: &Gtk, dialog: W) -> i32 {
         (gtk.gtk_notebook_set_current_page)(nb, 0);
     }
     if errors == 0 {
-        println!("Barrierefreiheit: alle Felder beschriftet und mit Tab erreichbar.");
+        janus_core::println_tr!(
+            "Barrierefreiheit: alle Felder beschriftet und mit Tab erreichbar.",
+            "Accessibility: all fields labelled and reachable with Tab."
+        );
         0
     } else {
         1
@@ -1926,7 +2162,10 @@ fn self_test(gtk: &Gtk, start: &Settings) -> i32 {
     expected.speech.language = unchanged.speech.language.clone();
     expected.speech.voice = unchanged.speech.voice.clone();
     if unchanged != expected {
-        eprintln!("FEHLER: Fenster zeigt andere Werte als die Datei:\n{unchanged:?}\n{expected:?}");
+        janus_core::eprintln_tr!(
+            "FEHLER: Fenster zeigt andere Werte als die Datei:\n{unchanged:?}\n{expected:?}",
+            "ERROR: the window shows other values than the file:\n{unchanged:?}\n{expected:?}"
+        );
         return 1;
     }
     with_app(|a| unsafe {
@@ -1937,6 +2176,7 @@ fn self_test(gtk: &Gtk, start: &Settings) -> i32 {
         (gtk.gtk_combo_box_set_active_id)(a.w.echo, c("beides").as_ptr());
         (gtk.gtk_toggle_button_set_active)(a.w.alt_tab, 0);
         (gtk.gtk_combo_box_set_active_id)(a.w.roles, c("statt").as_ptr());
+        (gtk.gtk_combo_box_set_active_id)(a.w.player, c("aplay").as_ptr());
         (gtk.gtk_combo_box_set_active_id)(a.w.vc_engine, c("whisper").as_ptr());
         (gtk.gtk_combo_box_set_active_id)(a.w.vc_lang, c("en").as_ptr());
         (gtk.gtk_spin_button_set_value)(a.w.vc_max, 45.0);
@@ -1958,6 +2198,7 @@ fn self_test(gtk: &Gtk, start: &Settings) -> i32 {
         && back.keyboard.echo == Echo::Both
         && !back.keyboard.alt_tab
         && back.sound.roles == RoleSounds::Instead
+        && back.sound.player == "aplay"
         && back.voice.engine == VoiceEngine::Whisper
         && back.voice.language == "en"
         && back.voice.max_seconds == 45
@@ -1968,13 +2209,17 @@ fn self_test(gtk: &Gtk, start: &Settings) -> i32 {
         && back.update.repository == "wolfram/janus"
         && back == s;
     if ok {
-        println!(
+        janus_core::println_tr!(
             "Selbsttest bestanden: {}",
+            "Self-test passed: {}",
             janus_core::settings::path().unwrap().display()
         );
         0
     } else {
-        eprintln!("FEHLER: gespeichert {s:?}\ngelesen {back:?}");
+        janus_core::eprintln_tr!(
+            "FEHLER: gespeichert {s:?}\ngelesen {back:?}",
+            "ERROR: saved {s:?}\nread {back:?}"
+        );
         1
     }
 }

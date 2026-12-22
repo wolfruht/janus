@@ -166,7 +166,10 @@ fn read_packet(s: &mut Sock) -> std::io::Result<(u32, Vec<u8>)> {
     let size = u32::from_be_bytes(head[0..4].try_into().unwrap()) as usize;
     let kind = u32::from_be_bytes(head[4..8].try_into().unwrap());
     if size > MAX_PACKET {
-        return Err(std::io::Error::other("BrlAPI-Paket zu groß"));
+        return Err(std::io::Error::other(janus_core::i18n::tr(
+            "BrlAPI-Paket zu groß",
+            "BrlAPI packet too big",
+        )));
     }
     let mut body = vec![0u8; size];
     s.read_exact(&mut body)?;
@@ -182,14 +185,27 @@ fn be32(b: &[u8], i: usize) -> Option<u32> {
 /// Fehlernummern aus brlapi_error.h, als verständlicher Text.
 fn error_text(code: u32) -> String {
     match code {
-        2 => "die Konsole ist schon belegt".into(),
-        3 => "die Braillezeile ist belegt".into(),
-        8 => "Verbindung abgelehnt".into(),
-        12 => "unbekannte Konsole".into(),
-        13 => "andere Protokollversion".into(),
-        16 => "Fehler im Treiber der Braillezeile".into(),
-        17 => "Anmeldung abgelehnt (Gruppe brlapi? /etc/brlapi.key lesbar?)".into(),
-        n => format!("BrlAPI-Fehler {n}"),
+        2 => janus_core::i18n::tr(
+            "die Konsole ist schon belegt",
+            "the console is already taken",
+        )
+        .into(),
+        3 => janus_core::i18n::tr("die Braillezeile ist belegt", "the braille display is busy")
+            .into(),
+        8 => janus_core::i18n::tr("Verbindung abgelehnt", "connection refused").into(),
+        12 => janus_core::i18n::tr("unbekannte Konsole", "unknown console").into(),
+        13 => janus_core::i18n::tr("andere Protokollversion", "different protocol version").into(),
+        16 => janus_core::i18n::tr(
+            "Fehler im Treiber der Braillezeile",
+            "error in the braille display driver",
+        )
+        .into(),
+        17 => janus_core::i18n::tr(
+            "Anmeldung abgelehnt (Gruppe brlapi? /etc/brlapi.key lesbar?)",
+            "login refused (group brlapi? /etc/brlapi.key readable?)",
+        )
+        .into(),
+        n => janus_core::trf!("BrlAPI-Fehler {n}", "BrlAPI error {n}"),
     }
 }
 
@@ -375,8 +391,9 @@ fn open(cfg: &Settings) -> Result<(Sock, usize, Vec<u64>), BoxError> {
         }
     }
     let Some(mut s) = sock else {
-        return Err(format!(
+        return Err(janus_core::trf!(
             "BRLTTY nicht erreichbar (läuft brltty? {})",
+            "BRLTTY not reachable (is brltty running? {})",
             last_err.unwrap_or_default()
         )
         .into());
@@ -387,7 +404,11 @@ fn open(cfg: &Settings) -> Result<(Sock, usize, Vec<u64>), BoxError> {
     let v = expect(&mut s, P_VERSION)?;
     let server = be32(&v, 0).unwrap_or(0);
     if server < PROTOCOL_VERSION {
-        return Err(format!("BRLTTY zu alt (Protokoll {server}, Janus braucht 8)").into());
+        return Err(janus_core::trf!(
+            "BRLTTY zu alt (Protokoll {server}, Janus braucht 8)",
+            "BRLTTY too old (protocol {server}, Janus needs 8)"
+        )
+        .into());
     }
     write_packet(&mut s, P_VERSION, &PROTOCOL_VERSION.to_be_bytes())?;
 
@@ -395,7 +416,10 @@ fn open(cfg: &Settings) -> Result<(Sock, usize, Vec<u64>), BoxError> {
     let a = expect(&mut s, P_AUTH)?;
     let kinds: Vec<u32> = (0..a.len() / 4).filter_map(|i| be32(&a, i)).collect();
     let mut authed = false;
-    let mut why = String::from("keine passende Anmeldeart");
+    let mut why = String::from(janus_core::i18n::tr(
+        "keine passende Anmeldeart",
+        "no suitable login method",
+    ));
     for k in kinds {
         match k {
             AUTH_NONE => {
@@ -415,10 +439,13 @@ fn open(cfg: &Settings) -> Result<(Sock, usize, Vec<u64>), BoxError> {
                         Err(e) => why = e.to_string(),
                     }
                 }
-                Ok(_) => why = format!("{} ist leer", cfg.key_file.display()),
+                Ok(_) => {
+                    why = janus_core::trf!("{} ist leer", "{} is empty", cfg.key_file.display())
+                }
                 Err(e) => {
-                    why = format!(
+                    why = janus_core::trf!(
                         "{} nicht lesbar ({e}); bist du in der Gruppe brlapi?",
+                        "{} not readable ({e}); are you in the group brlapi?",
                         cfg.key_file.display()
                     )
                 }
@@ -427,7 +454,11 @@ fn open(cfg: &Settings) -> Result<(Sock, usize, Vec<u64>), BoxError> {
         }
     }
     if !authed {
-        return Err(format!("Anmeldung bei BRLTTY fehlgeschlagen: {why}").into());
+        return Err(janus_core::trf!(
+            "Anmeldung bei BRLTTY fehlgeschlagen: {why}",
+            "Login to BRLTTY failed: {why}"
+        )
+        .into());
     }
 
     // 3. Größe der Zeile
@@ -435,13 +466,21 @@ fn open(cfg: &Settings) -> Result<(Sock, usize, Vec<u64>), BoxError> {
     let size = expect(&mut s, P_DISPLAYSIZE)?;
     let (x, y) = (be32(&size, 0).unwrap_or(0), be32(&size, 1).unwrap_or(0));
     if x == 0 {
-        return Err("BRLTTY läuft, aber keine Braillezeile angeschlossen".into());
+        return Err(janus_core::i18n::tr(
+            "BRLTTY läuft, aber keine Braillezeile angeschlossen",
+            "BRLTTY is running, but no braille display is connected",
+        )
+        .into());
     }
     let cells = (x * y.max(1)) as usize;
 
     // 4. tty-Modus für die Sitzung, ohne bestimmten Treiber (Befehlstasten).
     if cfg.tty_path.is_empty() {
-        return Err("Konsole der Sitzung unbekannt (weder WINDOWPATH noch XDG_VTNR)".into());
+        return Err(janus_core::i18n::tr(
+            "Konsole der Sitzung unbekannt (weder WINDOWPATH noch XDG_VTNR)",
+            "console of the session unknown (neither WINDOWPATH nor XDG_VTNR)",
+        )
+        .into());
     }
     let mut p = (cfg.tty_path.len() as u32).to_be_bytes().to_vec();
     for t in &cfg.tty_path {
@@ -544,7 +583,10 @@ impl BrlApi {
                 early_keys,
             },
             Err(e) => {
-                eprintln!("BRLTTY: {e}. Janus versucht es weiter.");
+                janus_core::eprintln_tr!(
+                    "BRLTTY: {e}. Janus versucht es weiter.",
+                    "BRLTTY: {e}. Janus keeps trying."
+                );
                 Link {
                     sock: None,
                     cells: 0,

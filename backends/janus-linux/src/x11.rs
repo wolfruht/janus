@@ -75,9 +75,16 @@ pub fn find_cookie(data: &[u8], display: u32) -> Option<Vec<u8>> {
 impl X11 {
     /// Verbindet mit dem Display aus `DISPLAY`.
     pub fn connect() -> Result<X11, Error> {
-        let display =
-            std::env::var("DISPLAY").map_err(|_| "DISPLAY ist nicht gesetzt (kein X11)")?;
-        let n = display_number(&display).ok_or("DISPLAY nicht verständlich")?;
+        let display = std::env::var("DISPLAY").map_err(|_| {
+            janus_core::i18n::tr(
+                "DISPLAY ist nicht gesetzt (kein X11)",
+                "DISPLAY is not set (no X11)",
+            )
+        })?;
+        let n = display_number(&display).ok_or(janus_core::i18n::tr(
+            "DISPLAY nicht verständlich",
+            "DISPLAY not understandable",
+        ))?;
         let stream = UnixStream::connect(format!("/tmp/.X11-unix/X{n}"))?;
         let auth_file = std::env::var_os("XAUTHORITY")
             .map(std::path::PathBuf::from)
@@ -148,7 +155,12 @@ impl X11 {
                 0 => {
                     let s = u16::from_le_bytes([p[2], p[3]]);
                     if s == seq {
-                        return Err(format!("X11-Fehler {} bei Anfrage {s}", p[1]).into());
+                        return Err(janus_core::trf!(
+                            "X11-Fehler {} bei Anfrage {s}",
+                            "X11 error {} with request {s}",
+                            p[1]
+                        )
+                        .into());
                     }
                 }
                 1 => {
@@ -603,7 +615,11 @@ impl X11Switcher {
         if s.x.get_u32_list(root, s.a.client_list).is_empty()
             && s.x.get_u32_list(root, s.a.stacking).is_empty()
         {
-            return Err("kein EWMH-Fenstermanager (keine Fensterliste)".into());
+            return Err(janus_core::i18n::tr(
+                "kein EWMH-Fenstermanager (keine Fensterliste)",
+                "no EWMH window manager (no window list)",
+            )
+            .into());
         }
         Ok(s)
     }

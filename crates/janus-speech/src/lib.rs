@@ -19,12 +19,13 @@ pub struct ConsoleSpeech;
 
 impl SpeechOutput for ConsoleSpeech {
     fn name(&self) -> &str {
-        "Konsole"
+        janus_core::i18n::tr("Konsole", "console")
     }
     fn speak(&mut self, text: &str, interrupt: bool) -> Result<(), BoxError> {
         let mark = if interrupt { "!" } else { " " };
         let mut out = std::io::stdout().lock();
-        writeln!(out, "[Sprache{mark}] {text}")?;
+        let label = janus_core::i18n::tr("Sprache", "Speech ");
+        writeln!(out, "[{label}{mark}] {text}")?;
         Ok(())
     }
     fn stop(&mut self) -> Result<(), BoxError> {
@@ -38,7 +39,10 @@ pub fn best_available() -> Box<dyn SpeechOutput> {
     {
         match ssip::SsipSpeech::connect_default() {
             Ok(s) => return Box::new(s),
-            Err(e) => eprintln!("Speech Dispatcher nicht erreichbar ({e}), nutze Konsole."),
+            Err(e) => janus_core::eprintln_tr!(
+                "Speech Dispatcher nicht erreichbar ({e}), nutze Konsole.",
+                "Speech Dispatcher not reachable ({e}), using the console."
+            ),
         }
     }
     Box::new(ConsoleSpeech)

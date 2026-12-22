@@ -27,6 +27,7 @@ const ACC: &str = "org.a11y.atspi.Accessible";
 const TEXT: &str = "org.a11y.atspi.Text";
 const VALUE: &str = "org.a11y.atspi.Value";
 const TABLE: &str = "org.a11y.atspi.Table";
+const APPLICATION: &str = "org.a11y.atspi.Application";
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT_PATH: &str = "/org/a11y/atspi/accessible/root";
 const NULL_PATH: &str = "/org/a11y/atspi/null";
@@ -49,6 +50,8 @@ mod st {
     pub const FOCUSED: u32 = 12;
     pub const MULTI_LINE: u32 = 17;
     pub const PRESSED: u32 = 20;
+    #[allow(dead_code)]
+    pub const SELECTABLE: u32 = 22;
     pub const SELECTED: u32 = 23;
     pub const SENSITIVE: u32 = 24;
     pub const SHOWING: u32 = 25;
@@ -92,7 +95,7 @@ pub fn map_states(bits: u64, role: Role) -> StateSet {
     if has(bits, st::SELECTED)
         && !matches!(
             role,
-            Role::ListItem | Role::TreeItem | Role::MenuItem | Role::Tab
+            Role::ListItem | Role::TreeItem | Role::MenuItem | Role::Tab | Role::Cell
         )
     {
         s.insert(StateSet::SELECTED);
@@ -110,7 +113,15 @@ pub fn map_states(bits: u64, role: Role) -> StateSet {
             | Role::Tab
             | Role::Slider
     );
-    if interactive && !has(bits, st::ENABLED) && !has(bits, st::SENSITIVE) {
+    // Manche Programme melden bei eigenen Elementen gar nicht, ob sie
+    // bedienbar sind (z. B. die Symbole auf dem MATE-Schreibtisch in Caja,
+    // Symbolansichten, eigene Listen). Wer den Fokus hat, oder ein
+    // ausgewählter Listeneintrag bzw. ein ausgewähltes Symbol, ist bedienbar:
+    // ausgegraute GTK-Elemente bekommen keinen Fokus. Ausgegraute
+    // Menüpunkte (ausgewählt, aber ohne Fokus) heißen weiter „nicht verfügbar“.
+    let usable = has(bits, st::FOCUSED)
+        || (has(bits, st::SELECTED) && matches!(role, Role::ListItem | Role::TreeItem));
+    if interactive && !usable && !has(bits, st::ENABLED) && !has(bits, st::SENSITIVE) {
         s.insert(StateSet::DISABLED);
     }
     if has(bits, st::READ_ONLY) {
@@ -182,6 +193,16 @@ struct Reader {
     last_switch: Option<(String, std::time::Instant)>,
     /// Zuletzt angesagte Tabellenzeile: (Tabelle, Zeile, Zeitpunkt).
     last_row: Option<(NodeId, i32, std::time::Instant)>,
+    /// Je Busname: schon geprüft, ob es ein Chromium-Programm ist (und es
+    /// dann geweckt).
+    chromium: HashMap<String, bool>,
+}
+
+/// Werkzeugkasten-Namen von Chromium (Chrome, Chromium, Edge, Brave, Vivaldi,
+/// Opera und alle Electron-Programme wie VS Code, Discord, Signal).
+fn is_chromium_toolkit(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    n == "chromium" || n == "chrome" || n == "electron"
 }
 
 /// Fenstermanager, deren Alt+Tab-Umschalter ein GTK-Fenster mit einer
@@ -231,7 +252,59 @@ impl Reader {
             app_names: HashMap::new(),
             last_switch: None,
             last_row: None,
+            chromium: HashMap::new(),
         }
+    }
+
+    /// Die AT-SPI-Zustandsbits eines Objekts.
+    fn state_bits(&mut self, bus: &str, path: &str) -> Option<u64> {
+        let r = self.conn.call_many(
+            vec![Message::method_call(bus, path, ACC, "GetState", vec![])],
+            CALL_TIMEOUT,
+        );
+        let a = first(r.first()?)?.as_array()?;
+        let lo = a.first().and_then(Value::as_u32).unwrap_or(0) as u64;
+        let hi = a.get(1).and_then(Value::as_u32).unwrap_or(0) as u64;
+        Some(lo | (hi << 32))
+    }
+
+    /// Chromium baut den Baum der Webinhalte (auch in Electron-Programmen)
+    /// erst, wenn ein Screenreader danach fragt; sonst braucht es
+    /// `--force-renderer-accessibility`. Als Zeichen gelten die Aufrufe
+    /// `GetAttributes` und `GetRelationSet`, die Orca auch macht. Janus ruft
+    /// sie einmal je Programm auf dem Programm, seinen Fenstern und dem
+    /// gegebenen Objekt auf. Gibt `true` zurück, wenn das Programm gerade erst
+    /// geweckt wurde (dann braucht der Baum einen Moment).
+    fn wake_chromium(&mut self, bus: &str, path: &str) -> bool {
+        if self.chromium.contains_key(bus) || self.is_registry(bus, path) {
+            return false;
+        }
+        let toolkit = self
+            .prop(bus, ROOT_PATH, APPLICATION, "ToolkitName")
+            .ok()
+            .and_then(|v| v.as_str().map(String::from))
+            .unwrap_or_default();
+        let chromium = is_chromium_toolkit(&toolkit);
+        self.chromium.insert(bus.to_string(), chromium);
+        if !chromium {
+            return false;
+        }
+        let mut objs = vec![(bus.to_string(), ROOT_PATH.to_string())];
+        objs.extend(self.children(bus, ROOT_PATH).unwrap_or_default());
+        if path != ROOT_PATH {
+            objs.push((bus.to_string(), path.to_string()));
+        }
+        let calls = objs
+            .iter()
+            .flat_map(|(b, p)| {
+                [
+                    Message::method_call(b, p, ACC, "GetAttributes", vec![]),
+                    Message::method_call(b, p, ACC, "GetRelationSet", vec![]),
+                ]
+            })
+            .collect();
+        let _ = self.conn.call_many(calls, CALL_TIMEOUT);
+        true
     }
 
     /// Text an einer Position: (Text, Anfang, Ende). `gran`: 0 Zeichen,
@@ -425,6 +498,20 @@ impl Reader {
         if !name.trim().is_empty() {
             return name.trim().to_string();
         }
+        // Nur fragen, wenn das Objekt Text hat (sonst meckert GTK, z. B. bei
+        // Symbolzellen).
+        let has_text = self
+            .call(bus, path, ACC, "GetInterfaces", vec![])
+            .ok()
+            .and_then(|r| {
+                r.first()
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().any(|v| v.as_str() == Some(TEXT)))
+            })
+            .unwrap_or(false);
+        if !has_text {
+            return String::new();
+        }
         let n = self
             .prop(bus, path, TEXT, "CharacterCount")
             .ok()
@@ -518,7 +605,10 @@ impl Reader {
         self.fetch_nodes(&[(bus.to_string(), path.to_string())])
             .pop()
             .flatten()
-            .ok_or_else(|| format!("{bus}{path} antwortet nicht").into())
+            .ok_or_else(|| {
+                janus_core::trf!("{bus}{path} antwortet nicht", "{bus}{path} does not answer")
+                    .into()
+            })
     }
 
     /// Liest viele Objekte auf einmal, mit gebündelten Aufrufen in zwei Runden:
@@ -577,6 +667,27 @@ impl Reader {
                 count,
                 multi_line: has(bits, st::MULTI_LINE),
             }));
+        }
+
+        // Zellen ohne Namen sind in GTK-Tabellen oft Behälter (Symbol + Name,
+        // z. B. die Namensspalte in PCManFM, Caja, Thunar): Name aus den
+        // Unterelementen holen.
+        for (i, part) in parts.iter_mut().enumerate() {
+            let Some(pt) = part else { continue };
+            if pt.node.role == Role::Cell && pt.node.name.trim().is_empty() && pt.count == 0 {
+                let (b, p) = &objs[i];
+                let kids = self.children(b, p).unwrap_or_default();
+                let text = kids
+                    .iter()
+                    .take(6)
+                    .map(|(kb, kp)| self.cell_text(kb, kp))
+                    .filter(|t| !t.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !text.is_empty() {
+                    pt.node.name = text;
+                }
+            }
         }
 
         #[derive(Clone, Copy)]
@@ -954,6 +1065,9 @@ impl Reader {
     /// Programme melden dabei keinen neuen Fokus, also sucht Janus selbst das
     /// fokussierte Objekt im Fenster. Findet es keins, gilt das Fenster selbst.
     fn on_window_activate(&mut self, bus: &str, path: &str) {
+        if self.wake_chromium(bus, path) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
         let target = self
             .find_focused(bus, path, 600)
             .unwrap_or_else(|| (bus.to_string(), path.to_string()));
@@ -1008,6 +1122,9 @@ impl Reader {
 
     /// Fokus ist auf (bus, path) gewandert.
     fn on_focus(&mut self, bus: &str, path: &str) {
+        if self.wake_chromium(bus, path) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
         let id = node_id(bus, path);
         if let Some((last, at)) = &self.last_focus {
             if *last == id && at.elapsed() < std::time::Duration::from_millis(700) {
@@ -1040,6 +1157,8 @@ impl Reader {
             };
             self.emit(app, None);
             count += 1;
+            // Schon laufende Chromium-Programme gleich wecken.
+            self.wake_chromium(&ab, &ap);
             self.load_children(&ab, &ap);
         }
         count
@@ -1146,7 +1265,18 @@ impl Reader {
                         Some((StateSet::CHECKED, d1 == 1))
                     }
                     "expanded" => Some((StateSet::EXPANDED, d1 == 1)),
-                    "enabled" | "sensitive" => Some((StateSet::DISABLED, d1 == 0)),
+                    // Nicht aus einem einzelnen Ereignis schließen (GTK meldet
+                    // enabled und sensitive getrennt): den ganzen Zustand
+                    // neu lesen und genauso wie beim Laden auswerten.
+                    "enabled" | "sensitive" => {
+                        let role = self.roles.get(&id).unwrap_or(Role::Unknown);
+                        self.state_bits(&bus, &path).map(|bits| {
+                            (
+                                StateSet::DISABLED,
+                                map_states(bits, role).contains(StateSet::DISABLED),
+                            )
+                        })
+                    }
                     _ => None,
                 };
                 if let (Some((state, enabled)), true) = (state, known) {
@@ -1329,7 +1459,10 @@ pub fn a11y_bus_address() -> Result<String, Error> {
             vec![],
         )
         .map_err(|e| {
-            format!("Accessibility-Bus nicht gefunden ({e}). Ist at-spi2-core installiert?")
+            janus_core::trf!(
+                "Accessibility-Bus nicht gefunden ({e}). Ist at-spi2-core installiert?",
+                "Accessibility bus not found ({e}). Is at-spi2-core installed?"
+            )
         })?;
     body.first()
         .and_then(Value::as_str)
@@ -1404,7 +1537,13 @@ impl AtspiBackend {
             .lock()
             .map_err(|_| "Sperre vergiftet")?
             .clone()
-            .ok_or_else(|| "AT-SPI ist noch nicht verbunden".into())
+            .ok_or_else(|| {
+                janus_core::i18n::tr(
+                    "AT-SPI ist noch nicht verbunden",
+                    "AT-SPI is not connected yet",
+                )
+                .into()
+            })
     }
 
     fn action_conn(&mut self) -> Result<&mut Connection, BoxError> {
@@ -1425,7 +1564,10 @@ impl AtspiBackend {
     /// bekommt es den Fokus und Janus drückt die Eingabetaste dafür.
     fn activate(&mut self, id: &NodeId) -> Result<(), BoxError> {
         const PREFERRED: [&str; 6] = ["activate", "click", "press", "jump", "open", "toggle"];
-        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = split_id(id).ok_or(janus_core::i18n::tr(
+            "ungültige Objekt-ID",
+            "invalid object ID",
+        ))?;
         let (bus, path) = (bus.to_string(), path.to_string());
         let tx = self.tx.clone();
         let conn = self.action_conn()?;
@@ -1497,7 +1639,10 @@ impl AtspiBackend {
     /// Listenansichten), wird es über die Auswahl seiner Liste gewählt –
     /// dann wirken Entf, Kontextmenü und Kopieren trotzdem auf diese Datei.
     fn focus(&mut self, id: &NodeId) -> Result<(), BoxError> {
-        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = split_id(id).ok_or(janus_core::i18n::tr(
+            "ungültige Objekt-ID",
+            "invalid object ID",
+        ))?;
         let (bus, path) = (bus.to_string(), path.to_string());
         let wait = Duration::from_millis(800);
         let conn = self.action_conn()?;
@@ -1529,7 +1674,10 @@ impl AtspiBackend {
         let (pb, pp) = parent
             .first()
             .and_then(|v| obj_ref(v.unwrap_variant()))
-            .ok_or("kein Elternobjekt")?;
+            .ok_or(janus_core::i18n::tr(
+                "kein Elternobjekt",
+                "no parent object",
+            ))?;
         conn.call_timeout(
             &pb,
             &pp,
@@ -1544,9 +1692,15 @@ impl AtspiBackend {
     /// Bildschirmrechteck für den Fokusrahmen (Koordinaten: Bildschirm).
     fn get_extents(&mut self, id: &NodeId) -> Result<(), BoxError> {
         const COORD_SCREEN: u32 = 0;
-        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = split_id(id).ok_or(janus_core::i18n::tr(
+            "ungültige Objekt-ID",
+            "invalid object ID",
+        ))?;
         let (bus, path) = (bus.to_string(), path.to_string());
-        let tx = self.tx.clone().ok_or("AT-SPI ist noch nicht gestartet")?;
+        let tx = self.tx.clone().ok_or(janus_core::i18n::tr(
+            "AT-SPI ist noch nicht gestartet",
+            "AT-SPI is not started yet",
+        ))?;
         let conn = self.action_conn()?;
         let r = conn.call_timeout(
             &bus,
@@ -1575,10 +1729,16 @@ impl AtspiBackend {
     }
 
     fn load_children_async(&mut self, id: &NodeId) -> Result<(), BoxError> {
-        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = split_id(id).ok_or(janus_core::i18n::tr(
+            "ungültige Objekt-ID",
+            "invalid object ID",
+        ))?;
         let (bus, path) = (bus.to_string(), path.to_string());
         let addr = self.address()?;
-        let tx = self.tx.clone().ok_or("AT-SPI ist noch nicht gestartet")?;
+        let tx = self.tx.clone().ok_or(janus_core::i18n::tr(
+            "AT-SPI ist noch nicht gestartet",
+            "AT-SPI is not started yet",
+        ))?;
         let (roles, registry_owner) = (self.roles.clone(), self.registry_owner.clone());
         let id = id.clone();
         std::thread::Builder::new()
@@ -1597,10 +1757,16 @@ impl AtspiBackend {
     }
 
     fn load_subtree_async(&mut self, id: &NodeId, refresh: bool) -> Result<(), BoxError> {
-        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = split_id(id).ok_or(janus_core::i18n::tr(
+            "ungültige Objekt-ID",
+            "invalid object ID",
+        ))?;
         let (bus, path) = (bus.to_string(), path.to_string());
         let addr = self.address()?;
-        let tx = self.tx.clone().ok_or("AT-SPI ist noch nicht gestartet")?;
+        let tx = self.tx.clone().ok_or(janus_core::i18n::tr(
+            "AT-SPI ist noch nicht gestartet",
+            "AT-SPI is not started yet",
+        ))?;
         let roles = self.roles.clone();
         let registry_owner = self.registry_owner.clone();
         let id = id.clone();
@@ -1732,7 +1898,10 @@ impl AccessibilityBackend for AtspiBackend {
                 return Ok(());
             }
         };
-        let (bus, path) = split_id(id).ok_or("ungültige Objekt-ID")?;
+        let (bus, path) = split_id(id).ok_or(janus_core::i18n::tr(
+            "ungültige Objekt-ID",
+            "invalid object ID",
+        ))?;
         let (bus, path) = (bus.to_string(), path.to_string());
         let conn = self.action_conn()?;
         // Manche Anwendungen antworten erst, wenn ein geöffneter Dialog wieder
@@ -1768,5 +1937,18 @@ mod tests {
         assert!(s.contains(StateSet::DISABLED));
         let s = map_states(1 << st::EXPANDABLE, Role::TreeItem);
         assert!(s.contains(StateSet::COLLAPSED));
+    }
+
+    #[test]
+    fn desktop_icons_are_not_unavailable() {
+        // Caja-Schreibtischsymbol: ausgewählt und mit Fokus, aber ohne
+        // ENABLED/SENSITIVE.
+        let icon = (1 << st::SELECTABLE) | (1 << st::SELECTED) | (1 << st::FOCUSABLE);
+        assert!(!map_states(icon, Role::ListItem).contains(StateSet::DISABLED));
+        let focused = (1 << st::FOCUSABLE) | (1 << st::FOCUSED);
+        assert!(!map_states(focused, Role::Button).contains(StateSet::DISABLED));
+        // Ausgegrauter Menüpunkt: ausgewählt, ohne Fokus – bleibt „nicht verfügbar“.
+        let grey = (1 << st::SELECTABLE) | (1 << st::SELECTED);
+        assert!(map_states(grey, Role::MenuItem).contains(StateSet::DISABLED));
     }
 }

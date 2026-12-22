@@ -32,7 +32,10 @@ impl SsipSpeech {
     /// Verbindet mit Speech Dispatcher; läuft er noch nicht (z. B. im
     /// Anmeldebildschirm), wird er mit `speech-dispatcher --spawn` gestartet.
     pub fn connect_default() -> Result<Self, BoxError> {
-        let path = default_socket_path().ok_or("XDG_RUNTIME_DIR ist nicht gesetzt")?;
+        let path = default_socket_path().ok_or(janus_core::i18n::tr(
+            "XDG_RUNTIME_DIR ist nicht gesetzt",
+            "XDG_RUNTIME_DIR is not set",
+        ))?;
         match Self::connect(&path) {
             Ok(s) => Ok(s),
             Err(first) => {
@@ -83,7 +86,11 @@ impl SsipSpeech {
         loop {
             let mut line = String::new();
             if self.reader.read_line(&mut line)? == 0 {
-                return Err("Speech Dispatcher hat die Verbindung geschlossen".into());
+                return Err(janus_core::i18n::tr(
+                    "Speech Dispatcher hat die Verbindung geschlossen",
+                    "Speech Dispatcher closed the connection",
+                )
+                .into());
             }
             let line = line.trim_end().to_string();
             if line.len() < 4 {
@@ -104,7 +111,11 @@ impl SsipSpeech {
         if (200..300).contains(&code) {
             Ok(msg)
         } else {
-            Err(format!("SSIP-Fehler {code} bei {cmd:?}: {msg}").into())
+            Err(janus_core::trf!(
+                "SSIP-Fehler {code} bei {cmd:?}: {msg}",
+                "SSIP error {code} with {cmd:?}: {msg}"
+            )
+            .into())
         }
     }
 }
@@ -148,7 +159,11 @@ impl SpeechOutput for SsipSpeech {
         self.writer.write_all(b"\r\n.\r\n")?;
         let (code, msg) = self.read_reply()?;
         if code != 225 {
-            return Err(format!("SSIP-Nachricht nicht angenommen: {code} {msg}").into());
+            return Err(janus_core::trf!(
+                "SSIP-Nachricht nicht angenommen: {code} {msg}",
+                "SSIP message not accepted: {code} {msg}"
+            )
+            .into());
         }
         Ok(())
     }
@@ -226,7 +241,11 @@ impl SsipSpeech {
         loop {
             let mut line = String::new();
             if self.reader.read_line(&mut line)? == 0 {
-                return Err("Speech Dispatcher hat die Verbindung geschlossen".into());
+                return Err(janus_core::i18n::tr(
+                    "Speech Dispatcher hat die Verbindung geschlossen",
+                    "Speech Dispatcher closed the connection",
+                )
+                .into());
             }
             let line = line.trim_end();
             if line.len() < 4 {
@@ -234,7 +253,11 @@ impl SsipSpeech {
             }
             let code: u16 = line[0..3].parse()?;
             if !(200..300).contains(&code) {
-                return Err(format!("SSIP-Fehler {code} bei {cmd:?}").into());
+                return Err(janus_core::trf!(
+                    "SSIP-Fehler {code} bei {cmd:?}",
+                    "SSIP error {code} with {cmd:?}"
+                )
+                .into());
             }
             if line.as_bytes()[3] == b' ' {
                 return Ok(lines);

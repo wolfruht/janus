@@ -7,19 +7,16 @@
 #   ./scripts/build-packages.sh -r, --rpm       nur .rpm / only .rpm
 #   ./scripts/build-packages.sh -o, --ohne-bau  vorhandene Programme aus target/release
 #                                             nehmen / use existing binaries
-#   ./scripts/build-packages.sh -w, --ohne-wine-bruecke
-#                                             Wine-Brücke gar nicht erst bauen /
-#                                             do not try to build the Wine bridge
 #   ./scripts/build-packages.sh -m, --mit-wine-bruecke
-#                                             abbrechen, wenn die Brücke fehlt /
-#                                             stop if the bridge is missing
+#                                             auch das eigene Paket der Wine-Brücke
+#                                             bauen / also build the separate
+#                                             Wine bridge package
 #
 # Für .deb braucht es dpkg-deb (auf Debian/Ubuntu/Mint immer da), für .rpm
 # rpmbuild (Mint/Ubuntu: sudo apt install rpm; Fedora: sudo dnf install rpm-build).
-# Die Pakete landen in dist/. Die Wine-Brücke kommt mit hinein, wenn sie sich
-# bauen lässt (dafür rustup und mingw: sudo apt install mingw-w64). Sonst wird
-# das Paket ohne sie gebaut; nachinstallieren lässt sie sich jederzeit mit
-# scripts/install-wine-bridge.sh.
+# Die Pakete landen in dist/. Die Wine-Brücke ist ein eigenes Paket
+# (janus-wine-bridge, scripts/build-bridge-packages.sh); nachinstallieren lässt
+# sie sich auch jederzeit mit scripts/install-wine-bridge.sh.
 #
 # Die Pakete installieren nach /usr (nicht /usr/local wie install.sh).
 # Bei der Installation mit sudo kommt der Benutzer in die Gruppen input und
@@ -39,15 +36,14 @@ WANT_DEB=1
 WANT_RPM=1
 BUILD=1
 BRIDGE_REQUIRED=0
-BRIDGE_TRY=1
 for arg in "$@"; do
     case "$arg" in
         -d|--deb) WANT_RPM=0 ;;
         -r|--rpm) WANT_DEB=0 ;;
         -o|--ohne-bau|--no-build) BUILD=0 ;;
-        -w|--ohne-wine-bruecke|--without-wine-bridge) BRIDGE_TRY=0 ;;
+        -w|--ohne-wine-bruecke|--without-wine-bridge) ;; # früher; Brücke ist jetzt eigenes Paket
         -m|--mit-wine-bruecke|--with-wine-bridge) BRIDGE_REQUIRED=1 ;;
-        -h|--hilfe|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--hilfe|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "$(t "Unbekannte Option: $arg" "Unknown option: $arg")"; exit 2 ;;
     esac
 done
@@ -64,32 +60,20 @@ esac
 
 if [ "$BUILD" = 1 ]; then
     echo "$(t "Janus $VERSION bauen …" "Building Janus $VERSION …")"
-    cargo build --release -p janus -p janus-settings -p janus-ext -p janus-clock
+    cargo build --release -p janus -p janus-settings -p janus-ext -p janus-clock -p janus-demo -p janus-demo-extension
 fi
-for b in janus janus-settings janus-ext clock; do
+for b in janus janus-settings janus-ext janus-demo clock demo; do
     [ -x "target/release/$b" ] || { echo "$(t "target/release/$b fehlt" "target/release/$b is missing")"; exit 1; }
 done
 
-# Wine-Brücke: neu bauen (oder fehlt sie noch), wenn rustup und mingw da sind.
-[ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
-BRIDGE="target/x86_64-pc-windows-gnu/release/janus-wine-bridge.exe"
-if [ "$BRIDGE_TRY" = 1 ] && { [ "$BUILD" = 1 ] || [ ! -f "$BRIDGE" ]; }; then
-    if command -v rustup >/dev/null && command -v x86_64-w64-mingw32-gcc >/dev/null; then
-        echo "$(t "Wine-Brücke bauen …" "Building the Wine bridge …")"
-        rustup target add x86_64-pc-windows-gnu >/dev/null 2>&1 || true
-        cargo build --release --target x86_64-pc-windows-gnu -p janus-wine-bridge || true
-    fi
+# Die Wine-Brücke hat ab 1.0.0-beta.21 ein eigenes Paket (janus-wine-bridge,
+# scripts/build-bridge-packages.sh). Mit -m wird es gleich mitgebaut.
+if [ "$BRIDGE_REQUIRED" = 1 ]; then
+    BRIDGE_ARGS=()
+    [ "$WANT_DEB" = 1 ] && [ "$WANT_RPM" = 0 ] && BRIDGE_ARGS+=(-d)
+    [ "$WANT_RPM" = 1 ] && [ "$WANT_DEB" = 0 ] && BRIDGE_ARGS+=(-r)
+    bash scripts/build-bridge-packages.sh "${BRIDGE_ARGS[@]+"${BRIDGE_ARGS[@]}"}"
 fi
-if [ ! -f "$BRIDGE" ] && [ "$BRIDGE_REQUIRED" = 1 ]; then
-    echo
-    echo "$(t "Die Wine-Brücke fehlt und ließ sich nicht bauen. Einmal einrichten:" \
-              "The Wine bridge is missing and could not be built. Set it up once:")"
-    echo "  sudo apt install mingw-w64        # Fedora: sudo dnf install mingw64-gcc"
-    echo "  rustup target add x86_64-pc-windows-gnu"
-    echo "$(t "Danach das Skript noch einmal starten." "Then run the script again.")"
-    exit 1
-fi
-[ "$BRIDGE_TRY" = 1 ] || BRIDGE="/nicht/da"
 
 # ─────────────────────────── Dateibaum ───────────────────────────
 
@@ -98,25 +82,26 @@ trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
 mkdir -p "$ROOT/usr/bin" "$ROOT/usr/share/janus" "$ROOT/usr/share/applications" \
          "$ROOT/usr/lib/udev/rules.d" "$ROOT/usr/lib/modules-load.d" "$ROOT/usr/share/doc/janus"
-install -m 755 target/release/janus target/release/janus-settings target/release/janus-ext "$ROOT/usr/bin/"
-strip "$ROOT/usr/bin/janus" "$ROOT/usr/bin/janus-settings" "$ROOT/usr/bin/janus-ext" 2>/dev/null || true
+install -m 755 target/release/janus target/release/janus-settings target/release/janus-ext \
+    target/release/janus-demo "$ROOT/usr/bin/"
+strip "$ROOT/usr/bin/janus" "$ROOT/usr/bin/janus-settings" "$ROOT/usr/bin/janus-ext" \
+    "$ROOT/usr/bin/janus-demo" 2>/dev/null || true
 # Beispiel-Erweiterung "Uhr" (aus; einschalten: janus-ext enable clock)
 mkdir -p "$ROOT/usr/share/janus/extensions/clock"
 install -m 644 extensions/clock/extension.ini "$ROOT/usr/share/janus/extensions/clock/"
 install -m 755 target/release/clock "$ROOT/usr/share/janus/extensions/clock/clock"
 strip "$ROOT/usr/share/janus/extensions/clock/clock" 2>/dev/null || true
+# Erweiterung "Vorführung" (aus; einschalten: janus-ext enable demo)
+mkdir -p "$ROOT/usr/share/janus/extensions/demo"
+install -m 644 extensions/demo/extension.ini "$ROOT/usr/share/janus/extensions/demo/"
+install -m 755 target/release/demo "$ROOT/usr/share/janus/extensions/demo/demo"
+strip "$ROOT/usr/share/janus/extensions/demo/demo" 2>/dev/null || true
 mkdir -p "$ROOT/usr/share/janus/sound-themes"
 cp -r sounds/standard "$ROOT/usr/share/janus/sound-themes/standard"
 cp -r scripts "$ROOT/usr/share/janus/scripts"
 [ -d system ] && cp -r system "$ROOT/usr/share/janus/system"
-if [ -f "$BRIDGE" ]; then
-    mkdir -p "$ROOT/usr/lib/janus"
-    install -m 644 "$BRIDGE" "$ROOT/usr/lib/janus/janus-wine-bridge.exe"
-    echo "$(t "Wine-Brücke kommt mit ins Paket." "Wine bridge is included.")"
-else
-    echo "$(t "Hinweis: Paket ohne Wine-Brücke. Janus bietet beim ersten Windows-Programm an, sie zu bauen." \
-              "Note: package without the Wine bridge. Janus offers to build it with the first Windows program.")"
-fi
+# Die Wine-Brücke kommt als eigenes Paket janus-wine-bridge (oder Janus
+# bietet beim ersten Windows-Programm an, sie zu holen bzw. zu bauen).
 # Quellcode (Kern, Hilfspaket, Wine-Brücke, Uhr; etwa 500 KB): So baut
 # install-wine-bridge.sh die Brücke und janus-ext eigene Erweiterungen.
 bash scripts/stage-source.sh . "$ROOT/usr/share/janus/source"
@@ -168,6 +153,18 @@ Exec=janus --update --wait
 Terminal=true
 Categories=Accessibility;System;
 Keywords=Screenreader;Update;Aktualisieren;Aktualisierung;Version;
+EOF
+cat > "$ROOT/usr/share/applications/janus-voice.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Janus Spracheingabe einrichten
+Name[en]=Janus set up voice input
+Comment=Whisper oder Vosk für die Spracheingabe von Janus einrichten (Janus+V)
+Comment[en]=Set up Whisper or Vosk for the voice input of Janus (Janus+V)
+Exec=janus-settings --setup-voice
+Terminal=false
+Categories=Accessibility;Settings;
+Keywords=Screenreader;Spracheingabe;Whisper;Vosk;Diktieren;Voice;Dictation;
 EOF
 cat > "$ROOT/usr/share/applications/janus-extensions.desktop" <<'EOF'
 [Desktop Entry]
@@ -259,8 +256,9 @@ Version: $PKG_VERSION
 Architecture: $DEB_ARCH
 Maintainer: Janus <janus@localhost>
 Installed-Size: $SIZE
-Depends: speech-dispatcher, at-spi2-core, libgtk-3-0t64 | libgtk-3-0
-Recommends: espeak-ng, brltty, pipewire-bin | pulseaudio-utils | alsa-utils, wine
+Depends: speech-dispatcher, at-spi2-core, libgtk-3-0t64 | libgtk-3-0, alsa-utils | pipewire-bin | pulseaudio-utils
+Recommends: espeak-ng, brltty, alsa-utils, pipewire-bin, pulseaudio-utils, wine
+Suggests: janus-wine-bridge
 Section: misc
 Priority: optional
 Homepage: https://github.com/wolfruht/janus
@@ -303,8 +301,13 @@ URL:            https://github.com/wolfruht/janus
 Requires:       speech-dispatcher
 Requires:       at-spi2-core
 Requires:       gtk3
+Requires:       (alsa-utils or pipewire-utils or pulseaudio-utils)
 Recommends:     espeak-ng
 Recommends:     brltty
+Recommends:     alsa-utils
+Recommends:     pipewire-utils
+Recommends:     pulseaudio-utils
+Suggests:       janus-wine-bridge
 AutoReqProv:    no
 
 %description

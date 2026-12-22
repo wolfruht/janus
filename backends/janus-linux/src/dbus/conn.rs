@@ -157,7 +157,11 @@ impl Message {
         }
         if buf[0] != b'l' {
             return Err(WireError(
-                "nur Little-Endian-Nachrichten werden unterstützt".into(),
+                janus_core::i18n::tr(
+                    "nur Little-Endian-Nachrichten werden unterstützt",
+                    "only little-endian messages are supported",
+                )
+                .into(),
             ));
         }
         let body_len = u32::from_le_bytes(buf[4..8].try_into().unwrap()) as usize;
@@ -165,7 +169,9 @@ impl Message {
         let header = (16 + fields_len).div_ceil(8) * 8;
         let total = header + body_len;
         if total > 128 * 1024 * 1024 {
-            return Err(WireError("Nachricht zu groß".into()));
+            return Err(WireError(
+                janus_core::i18n::tr("Nachricht zu groß", "message too big").into(),
+            ));
         }
         Ok((buf.len() >= total).then_some(total))
     }
@@ -230,7 +236,11 @@ pub struct Connection {
 /// Öffnet einen Socket aus einer D-Bus-Adresse wie
 /// `unix:path=/run/user/1000/bus` oder `unix:abstract=/tmp/dbus-xyz,guid=...`.
 pub fn connect_address(address: &str) -> Result<UnixStream, Error> {
-    let mut last_err: Error = format!("keine nutzbare Adresse in {address:?}").into();
+    let mut last_err: Error = janus_core::trf!(
+        "keine nutzbare Adresse in {address:?}",
+        "no usable address in {address:?}"
+    )
+    .into();
     // Mehrere Adressen sind mit ';' getrennt.
     for addr in address.split(';') {
         let Some(params) = addr.strip_prefix("unix:") else {
@@ -331,7 +341,11 @@ impl Connection {
         let mut byte = [0u8; 1];
         loop {
             if self.stream.read(&mut byte)? == 0 {
-                return Err("Verbindung bei der Anmeldung geschlossen".into());
+                return Err(janus_core::i18n::tr(
+                    "Verbindung bei der Anmeldung geschlossen",
+                    "connection closed during login",
+                )
+                .into());
             }
             line.push(byte[0]);
             if line.ends_with(b"\r\n") {
@@ -414,7 +428,11 @@ impl Connection {
         let deadline = Instant::now() + timeout;
         loop {
             let Some(msg) = self.read_raw(Some(deadline))? else {
-                return Err(format!("Zeitlimit bei {dest} {path} {iface}.{member}").into());
+                return Err(janus_core::trf!(
+                    "Zeitlimit bei {dest} {path} {iface}.{member}",
+                    "timeout with {dest} {path} {iface}.{member}"
+                )
+                .into());
             };
             if msg.reply_serial == Some(serial) {
                 return match msg.kind {
@@ -499,7 +517,13 @@ impl Connection {
         body.into_iter()
             .next()
             .map(|v| v.unwrap_variant().clone())
-            .ok_or_else(|| "leere Antwort auf Properties.Get".into())
+            .ok_or_else(|| {
+                janus_core::i18n::tr(
+                    "leere Antwort auf Properties.Get",
+                    "empty answer to Properties.Get",
+                )
+                .into()
+            })
     }
 
     pub fn set_property(

@@ -300,10 +300,15 @@ fn on_event(state: &mut State, e: Event) -> Vec<Effect> {
             let Some(n) = state.tree.get_mut(&id) else {
                 return vec![];
             };
+            let was = n.states.contains(s);
             if enabled {
                 n.states.insert(s);
             } else {
                 n.states.remove(s);
+            }
+            // „nicht verfügbar“ nur ansagen, wenn es sich wirklich ändert.
+            if s == StateSet::DISABLED && was == enabled {
+                return vec![];
             }
             if state.focus.as_ref() != Some(&id) {
                 return vec![];
@@ -589,10 +594,17 @@ fn on_row_selected(state: &mut State, id: NodeId, text: String) -> Vec<Effect> {
     let Some(node) = state.tree.get(&id) else {
         return vec![];
     };
-    let ok = state
-        .focus
-        .as_ref()
-        .is_some_and(|f| state.tree.is_ancestor_or_self(f, &id));
+    // Der Fokus ist auf der Tabelle oder in ihr. GTK meldet die neue Auswahl
+    // oft, bevor der Fokus auf die neue Zeile wandert; dann steht er noch auf
+    // einer Zelle der alten Zeile derselben Tabelle.
+    let ok = state.focus.as_ref().is_some_and(|f| {
+        state.tree.is_ancestor_or_self(f, &id)
+            || state
+                .tree
+                .parent(f)
+                .is_some_and(|table| state.tree.is_ancestor_or_self(table, &id))
+                && state.tree.get(f).is_some_and(|n| n.role == Role::Cell)
+    });
     if !ok {
         return vec![];
     }
@@ -747,9 +759,9 @@ fn on_focus(state: &mut State, id: NodeId) -> Vec<Effect> {
 
 const HELP_DE: &str = "Janus-Taste ist die Feststelltaste oder Einfügen. \
 Janus plus Tab: Fokus. Janus plus T: Titel. Janus plus Pfeile: Objektnavigation. \
-Janus plus Eingabe: aktivieren. Janus plus Leertaste: Lesemodus Bereich für Bereich, \
-nochmal drücken nimmt den nächstgrößeren Bereich, nach dem ganzen Fenster wieder Fokusmodus; \
-auf Webseiten schaltet es zwischen Lese- und Fokusmodus. \
+Janus plus Eingabe: aktivieren. Janus plus Leertaste: aus dem Lesemodus in den Fokusmodus, \
+aus dem Fokusmodus Bereich für Bereich bis zum ganzen Dokument und Fenster, danach wieder Fokusmodus; \
+Janus plus Umschalt plus Leertaste: einen Bereich kleiner. \
 Janus plus Strg plus Leertaste: Lesemodus sofort für das ganze Dokument oder Fenster, und alles vorlesen. \
 Janus plus B: Lesemodus beim Öffnen an oder aus. \
 Janus plus P: wo liegt das Element im Fenster. \
@@ -762,9 +774,9 @@ Escape bricht ab. Janus plus J: Einstellungen. Janus plus Q beendet.";
 
 const HELP_EN: &str = "The Janus key is Caps Lock or Insert. \
 Janus plus Tab: focus. Janus plus T: title. Janus plus arrows: object navigation. \
-Janus plus Enter: activate. Janus plus Space: browse mode region by region, \
-press again for the next larger region, after the whole window back to focus mode; \
-on web pages it switches between browse and focus mode. \
+Janus plus Enter: activate. Janus plus Space: from browse mode to focus mode, \
+from focus mode region by region up to the whole document and window, then focus mode again; \
+Janus plus Shift plus Space: one region smaller. \
 Janus plus Control plus Space: browse mode for the whole document or window at once, and read it all. \
 Janus plus B: browse mode on open on or off. \
 Janus plus P: where is the element in the window. \
@@ -899,6 +911,7 @@ pub(crate) fn on_command(state: &mut State, c: Command) -> Vec<Effect> {
         Command::RefreshBuffer => browse::refresh(state),
         Command::ToggleInteraction => toggle_interaction(state),
         Command::RegionBrowseMode => browse::region(state),
+        Command::SmallerRegion => browse::smaller_region(state),
         Command::Interact => interact(state),
         Command::StopInteract => stop_interact(state),
         Command::ReadLine => match browse::read_line(state) {
@@ -1990,6 +2003,22 @@ mod tests {
     }
 
     #[test]
+    fn row_selected_while_focus_is_still_on_the_old_row() {
+        // GTK (PCManFM): erst die Auswahl der neuen Zeile, dann der Fokus.
+        let mut s = file_table();
+        reduce(&mut s, Event::FocusChanged(id("c0")).into());
+        let fx = reduce(
+            &mut s,
+            Event::RowSelected {
+                id: id("c1"),
+                text: "foto.jpg, 2 MB, JPEG-Bild".into(),
+            }
+            .into(),
+        );
+        assert_eq!(spoken(&fx), vec!["foto.jpg, 2 MB, JPEG-Bild"]);
+    }
+
+    #[test]
     fn window_title_only_without_focus_event() {
         let mut s = file_table();
         let fg = |t: &str| Event::ForegroundChanged {
@@ -2202,5 +2231,35 @@ mod tests {
         assert!(spoken(&reduce(&mut s, Input::Settings(Box::new(saved)))).is_empty());
         let fx = reduce(&mut s, Command::ToggleBrowseOnOpen.into());
         assert_eq!(spoken(&fx), vec!["Lesemodus beim Öffnen an"]);
+    }
+}
+
+#[cfg(test)]
+mod disabled_tests {
+    use super::*;
+    use crate::tree::{Node, Role};
+
+    #[test]
+    fn unavailable_only_when_it_changes() {
+        crate::i18n::set_thread_language(Some(crate::i18n::Lang::De));
+        let mut s = State::new();
+        let app = Node::new("app", Role::Application, "Caja");
+        let icon = Node::new("icon", Role::ListItem, "Firefox");
+        s.tree.insert(app, None);
+        s.tree.insert(icon, Some(NodeId::new("app")));
+        s.focus = Some(NodeId::new("icon"));
+        let ev = |on| Event::StateChanged {
+            id: NodeId::new("icon"),
+            state: StateSet::DISABLED,
+            enabled: on,
+        };
+        // Bleibt bedienbar: nichts sagen.
+        assert!(reduce(&mut s, ev(false).into()).is_empty());
+        // Wird wirklich ausgegraut: einmal sagen, beim zweiten Mal nicht mehr.
+        let fx = reduce(&mut s, ev(true).into());
+        assert!(fx
+            .iter()
+            .any(|e| matches!(e, Effect::Speak { text, .. } if text == "nicht verfügbar")));
+        assert!(reduce(&mut s, ev(true).into()).is_empty());
     }
 }

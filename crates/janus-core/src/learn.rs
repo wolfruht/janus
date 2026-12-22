@@ -150,8 +150,12 @@ pub fn command_description(cmd: &Command) -> &'static str {
         Command::Activate => tr("Navigatorobjekt aktivieren", "activate the navigator object"),
         Command::NavigatorToFocus => tr("Navigator zum Fokus", "navigator to focus"),
         Command::ToggleBrowseMode => tr(
-            "Lesemodus Bereich für Bereich, zuletzt Fokusmodus; auf Webseiten Lese- und Fokusmodus umschalten",
-            "browse mode region by region, then focus mode; on web pages switch browse and focus mode",
+            "aus dem Lesemodus in den Fokusmodus; aus dem Fokusmodus Bereich für Bereich bis zum ganzen Dokument und Fenster",
+            "from browse mode to focus mode; from focus mode region by region up to the whole document and window",
+        ),
+        Command::SmallerRegion => tr(
+            "zurück zum nächstkleineren Bereich",
+            "back to the next smaller region",
         ),
         Command::ForceBrowseMode => tr(
             "Lesemodus für das ganze Dokument oder Fenster und alles vorlesen",

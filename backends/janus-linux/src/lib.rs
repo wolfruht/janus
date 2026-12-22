@@ -94,10 +94,18 @@ impl AccessibilityBackend for AtspiBackend {
         "AT-SPI"
     }
     fn start(&mut self, _tx: Sender<Input>) -> Result<(), BoxError> {
-        Err("AT-SPI gibt es nur unter Linux".into())
+        Err(janus_core::i18n::tr(
+            "AT-SPI gibt es nur unter Linux",
+            "AT-SPI is only available on Linux",
+        )
+        .into())
     }
     fn perform(&mut self, _action: &Action) -> Result<(), BoxError> {
-        Err("AT-SPI gibt es nur unter Linux".into())
+        Err(janus_core::i18n::tr(
+            "AT-SPI gibt es nur unter Linux",
+            "AT-SPI is only available on Linux",
+        )
+        .into())
     }
 }
 
@@ -117,7 +125,8 @@ fn entries(v: Vec<(u32, String, String)>) -> Vec<WindowEntry> {
 }
 
 fn parse_id(id: &str) -> Result<u32, BoxError> {
-    id.parse().map_err(|_| "ungültige Fensterkennung".into())
+    id.parse()
+        .map_err(|_| janus_core::i18n::tr("ungültige Fensterkennung", "invalid window ID").into())
 }
 
 impl WindowSwitcher for x11::X11Switcher {

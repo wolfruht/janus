@@ -5,11 +5,18 @@
 # Install the Wine bridge for Janus afterwards, e.g. when Janus came from a
 # .deb or .rpm without it.
 #
+# Ohne Angabe holt das Skript zuerst die fertige Brücke passend zur
+# installierten Janus-Version: aus dem Download-Ordner (janus-wine-bridge…
+# .deb/.rpm/.exe) oder aus dem GitHub-Release (mit Prüfsumme). Nur wenn das
+# nicht geht, baut es die Brücke aus dem Quellcode.
+#
 # Aufruf / usage (als normaler Benutzer, NICHT mit sudo / as a normal user):
-#   ./scripts/install-wine-bridge.sh                 aus diesem Projektordner bauen
+#   ./scripts/install-wine-bridge.sh                 fertige Brücke holen, sonst bauen
+#   ./scripts/install-wine-bridge.sh -b, --bauen     gleich aus dem Quellcode bauen
 #   ./scripts/install-wine-bridge.sh ORDNER          aus einem Quellcode-Ordner bauen
 #   ./scripts/install-wine-bridge.sh janus.zip       aus der Zip mit dem Quellcode bauen
 #   ./scripts/install-wine-bridge.sh datei.exe       fertige janus-wine-bridge.exe nehmen
+#   ./scripts/install-wine-bridge.sh paket.deb       Paket janus-wine-bridge installieren (.deb/.rpm)
 #   ./scripts/install-wine-bridge.sh -y, --ja, --yes        keine Rückfragen / no questions
 #   ./scripts/install-wine-bridge.sh -n, --trocken, --dry-run   nur zeigen / dry run
 #   ./scripts/install-wine-bridge.sh -u, --deinstallieren   wieder entfernen / remove
@@ -50,6 +57,7 @@ t() { if [ "$UI_LANG" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; 
 YES=0
 DRY=0
 UNINSTALL=0
+BUILD_ONLY=0
 SOURCE=""
 EXPECT_LANG=0
 ARGS=()
@@ -70,6 +78,7 @@ for arg in "${ARGS[@]+"${ARGS[@]}"}"; do
         -y|--ja|--yes) YES=1 ;;
         -n|--trocken|--dry-run) DRY=1 ;;
         -u|--deinstallieren|--uninstall) UNINSTALL=1 ;;
+        -b|--bauen|--build) BUILD_ONLY=1 ;;
         -l|--sprache|--language) EXPECT_LANG=1 ;;
         -h|--hilfe|--help)
             if [ "$UI_LANG" = en ]; then
@@ -77,11 +86,18 @@ for arg in "${ARGS[@]+"${ARGS[@]}"}"; do
 Install the Wine bridge for Janus afterwards, e.g. when Janus came from a
 .deb or .rpm without it. The bridge reads Windows programs in Wine.
 
+Without arguments the script first fetches the ready bridge for the
+installed Janus version: from the Downloads folder (janus-wine-bridge…
+.deb/.rpm/.exe) or from the GitHub release (with checksum). Only if that
+does not work does it build the bridge from the source code.
+
 Usage (as a normal user, NOT with sudo):
-  install-wine-bridge.sh                   build from this project folder
+  install-wine-bridge.sh                   fetch the ready bridge, else build it
+  install-wine-bridge.sh -b, --build       build from the source code right away
   install-wine-bridge.sh FOLDER            build from a source folder
   install-wine-bridge.sh janus.zip         build from the source zip
   install-wine-bridge.sh file.exe          use a ready janus-wine-bridge.exe
+  install-wine-bridge.sh package.deb       install the janus-wine-bridge package (.deb/.rpm)
   install-wine-bridge.sh -y, --yes         no questions
   install-wine-bridge.sh -n, --dry-run     only show what would happen
   install-wine-bridge.sh -u, --uninstall   remove it again
@@ -91,7 +107,7 @@ Building needs rustup and mingw; if something is missing, the script offers
 to install it. Janus does not need a restart.
 HELP
             else
-                sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+                sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
             fi
             exit 0 ;;
         -*) echo "$(t "Unbekannte Option: $arg (Hilfe mit --hilfe)" "Unknown option: $arg (help with --help)")"; exit 2 ;;
@@ -142,8 +158,20 @@ if [ "$UNINSTALL" = 1 ]; then
         if [ -f "$f" ]; then
             # Gehört die Datei einem Paket, lieber das Paket entfernen.
             if command -v dpkg >/dev/null && dpkg -S "$f" >/dev/null 2>&1; then
-                say "$(t "$f gehört zum Paket janus; bitte mit der Paketverwaltung entfernen." \
-                         "$f belongs to the package janus; please remove it with the package manager.")"
+                OWNER="$(dpkg -S "$f" 2>/dev/null | cut -d: -f1 | head -n 1)"
+                if [ "$OWNER" = janus-wine-bridge ]; then
+                    say "$(t "Paket janus-wine-bridge wird entfernt." "Removing the package janus-wine-bridge.")"
+                    root apt-get remove -y janus-wine-bridge 2>/dev/null || root dpkg -r janus-wine-bridge
+                else
+                    say "$(t "$f gehört zum Paket $OWNER; bitte mit der Paketverwaltung entfernen." \
+                             "$f belongs to the package $OWNER; please remove it with the package manager.")"
+                fi
+                continue
+            fi
+            if command -v rpm >/dev/null && rpm -qf "$f" >/dev/null 2>&1; then
+                OWNER="$(rpm -qf --qf '%{NAME}' "$f")"
+                say "$(t "$f gehört zum Paket $OWNER; bitte mit der Paketverwaltung entfernen (z. B. sudo dnf remove $OWNER)." \
+                         "$f belongs to the package $OWNER; please remove it with the package manager (e.g. sudo dnf remove $OWNER).")"
                 continue
             fi
             root rm -f "$f"
@@ -166,6 +194,90 @@ if [ -n "$SOURCE" ] && [[ "${SOURCE,,}" == *.exe ]]; then
     # Ein Windows-Programm beginnt mit "MZ".
     [ "$(head -c 2 "$SOURCE")" = "MZ" ] || fail "$(t "$SOURCE ist kein Windows-Programm." "$SOURCE is not a Windows program.")"
     EXE="$SOURCE"
+fi
+
+# ─────────────────────────── Fertiges Paket ───────────────────────────
+
+# Paket janus-wine-bridge (.deb/.rpm) mit der Paketverwaltung installieren.
+install_package() {
+    local file
+    file="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+    step "$(t "Paket installieren:" "Install the package:") $(basename "$file")"
+    case "${file,,}" in
+        *.deb)
+            if command -v apt-get >/dev/null; then root apt-get install -y "$file"
+            else root dpkg -i "$file"; fi ;;
+        *.rpm)
+            if command -v dnf >/dev/null; then root dnf install -y "$file"
+            elif command -v zypper >/dev/null; then root zypper --non-interactive install "$file"
+            else root rpm -U "$file"; fi ;;
+    esac
+    echo
+    say "$(t "Fertig. Die Wine-Brücke ist installiert; Janus findet sie ohne Neustart." \
+             "Done. The Wine bridge is installed; Janus finds it without a restart.")"
+    exit 0
+}
+
+if [ -n "$SOURCE" ] && [[ "${SOURCE,,}" == *.deb || "${SOURCE,,}" == *.rpm ]]; then
+    [ -f "$SOURCE" ] || fail "$(t "Datei $SOURCE nicht gefunden." "File $SOURCE not found.")"
+    install_package "$SOURCE"
+fi
+
+# ─────────────────── Fertige Brücke holen (Downloads, GitHub) ───────────────────
+
+if [ -z "$EXE" ] && [ -z "$SOURCE" ] && [ "$BUILD_ONLY" = 0 ]; then
+    JVER="$(janus --version 2>/dev/null | awk '{print $2}' || true)"
+    if [ -n "$JVER" ]; then
+        step "$(t "Fertige Wine-Brücke $JVER suchen" "Look for the ready Wine bridge $JVER")"
+        # 1. Download-Ordner
+        DL="$(xdg-user-dir DOWNLOAD 2>/dev/null || true)"
+        [ -d "$DL" ] || DL="$HOME/Downloads"
+        PV="${JVER/-/\~}"
+        for f in "$DL/janus-wine-bridge_${PV}_amd64.deb" "$DL/janus-wine-bridge_${JVER/-/.}_amd64.deb" \
+                 "$DL/janus-wine-bridge-${PV}-1.x86_64.rpm" "$DL/janus-wine-bridge-${JVER/-/.}-1.x86_64.rpm" \
+                 "$DL/janus-wine-bridge-$JVER.exe"; do
+            [ -f "$f" ] || continue
+            say "$(t "Gefunden:" "Found:") $f"
+            case "$f" in
+                *.deb) command -v dpkg >/dev/null && install_package "$f" ;;
+                *.rpm) command -v rpm >/dev/null && ! command -v dpkg >/dev/null && install_package "$f" ;;
+                *.exe) [ "$(head -c 2 "$f")" = "MZ" ] && EXE="$f" && break ;;
+            esac
+        done
+        # 2. GitHub-Release (Repository wie beim Updater; „keins“ = nicht ins Internet)
+        if [ -z "$EXE" ] && command -v curl >/dev/null; then
+            CFG="${XDG_CONFIG_HOME:-$HOME/.config}/janus/settings.ini"
+            [ -f "$CFG" ] || CFG="${XDG_CONFIG_HOME:-$HOME/.config}/janus/einstellungen.ini"
+            REPO="$(sed -n -E 's/^[[:space:]]*(repository|repositorium)[[:space:]]*=[[:space:]]*([^[:space:];#]*).*/\2/p' "$CFG" 2>/dev/null | head -n 1 || true)"
+            REPO="${REPO#https://github.com/}"
+            case "${REPO,,}" in none|keins|kein|-) REPO="" ;; "") REPO="wolfruht/janus" ;; esac
+            if [ -n "$REPO" ] && [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+                BASE="https://github.com/$REPO/releases/download/v$JVER"
+                NAME="janus-wine-bridge-$JVER.exe"
+                say "$(t "Von GitHub holen:" "Fetch from GitHub:") $BASE/$NAME"
+                if [ "$DRY" = 1 ]; then
+                    say "  $(t "würde herunterladen und die Prüfsumme prüfen" "would download and check the checksum")"
+                else
+                    DLTMP="$(mktemp -d)"
+                    if curl -fsSL --max-time 120 -o "$DLTMP/$NAME" "$BASE/$NAME" \
+                        && curl -fsSL --max-time 30 -o "$DLTMP/SHA256SUMS" "$BASE/SHA256SUMS"; then
+                        WANT="$(awk -v n="$NAME" '$2 == n || $2 == "*" n {print $1}' "$DLTMP/SHA256SUMS" | head -n 1)"
+                        HAVE="$(sha256sum "$DLTMP/$NAME" | cut -d' ' -f1)"
+                        if [ -n "$WANT" ] && [ "$WANT" = "$HAVE" ] && [ "$(head -c 2 "$DLTMP/$NAME")" = "MZ" ]; then
+                            say "$(t "Prüfsumme stimmt." "Checksum matches.")"
+                            EXE="$DLTMP/$NAME"
+                        else
+                            say "$(t "Prüfsumme stimmt nicht – die Datei wird nicht benutzt." "Checksum does not match – the file is not used.")"
+                        fi
+                    else
+                        say "$(t "Im GitHub-Release gibt es keine fertige Brücke für $JVER." "The GitHub release has no ready bridge for $JVER.")"
+                    fi
+                fi
+            fi
+        fi
+        [ -n "$EXE" ] || say "$(t "Keine fertige Brücke gefunden – sie wird aus dem Quellcode gebaut." \
+                                  "No ready bridge found – it is built from the source code.")"
+    fi
 fi
 
 # ─────────────────────────── Quellcode finden ───────────────────────────

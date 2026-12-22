@@ -26,7 +26,7 @@ impl ConsoleBraille {
 
 impl BrailleOutput for ConsoleBraille {
     fn name(&self) -> &str {
-        "Konsole"
+        janus_core::i18n::tr("Konsole", "console")
     }
     fn cells(&self) -> usize {
         self.cells
@@ -55,7 +55,10 @@ pub fn best_available(sim_cells: usize) -> Option<Box<dyn BrailleOutput>> {
         if brlapi::available() {
             return Some(Box::new(brlapi::BrlApi::new()));
         }
-        eprintln!("Braille: BRLTTY ist nicht installiert. Abhilfe: sudo apt install brltty");
+        janus_core::eprintln_tr!(
+            "Braille: BRLTTY ist nicht installiert. Abhilfe: sudo apt install brltty",
+            "Braille: BRLTTY is not installed. Fix: sudo apt install brltty"
+        );
     }
     None
 }

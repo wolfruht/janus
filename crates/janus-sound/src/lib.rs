@@ -21,9 +21,12 @@
 //! Fehlt ein Ton im Thema, spricht Janus einfach den Rollennamen – ein Thema
 //! muss also nicht vollständig sein.
 //!
-//! Abgespielt wird über `pw-play` (PipeWire), `paplay` (PulseAudio) oder
-//! `aplay` (nur WAV). Mit der Umgebungsvariable `JANUS_PLAYER` lässt sich ein
-//! anderes Programm einstellen; die Datei wird als letztes Argument angehängt.
+//! Abgespielt wird über `aplay` (ALSA, nur WAV), `pw-play` (PipeWire) oder
+//! `paplay` (PulseAudio) – wählbar in den Einstellungen, "automatisch" nimmt
+//! das erste installierte in dieser Reihenfolge. Geht eins nicht, nimmt Janus
+//! von selbst das nächste. Mit der Umgebungsvariable `JANUS_PLAYER` lässt sich
+//! ein anderes Programm einstellen; die Datei wird als letztes Argument
+//! angehängt.
 
 pub mod synth;
 
@@ -32,6 +35,8 @@ use janus_core::SoundConfig;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -141,8 +146,9 @@ impl Theme {
                 return Theme::load(&candidate);
             }
         }
-        Err(format!(
+        Err(janus_core::trf!(
             "Klangthema '{name_or_path}' nicht gefunden. Gesucht in: {}",
+            "Sound theme '{name_or_path}' not found. Searched in: {}",
             search_dirs()
                 .iter()
                 .map(|d| d.display().to_string())
@@ -258,7 +264,7 @@ impl Theme {
 pub enum Backend {
     PwPlay,
     Paplay,
-    /// Nur WAV.
+    /// ALSA; spielt WAV. Die Lautstärke rechnet Janus selbst in die Daten ein.
     Aplay,
     /// Eigenes Programm aus `JANUS_PLAYER`.
     Custom(String),
@@ -273,21 +279,54 @@ fn in_path(prog: &str) -> bool {
 }
 
 impl Backend {
-    pub fn detect() -> Backend {
+    /// Backend zu einem Namen ("aplay", "paplay", "pw-play").
+    pub fn from_name(name: &str) -> Backend {
+        match name {
+            "aplay" => Backend::Aplay,
+            "paplay" => Backend::Paplay,
+            "pw-play" => Backend::PwPlay,
+            _ => Backend::None,
+        }
+    }
+
+    /// Ist das Programm installiert?
+    pub fn installed(&self) -> bool {
+        match self {
+            Backend::Custom(_) => true,
+            Backend::None => false,
+            b => in_path(b.name()),
+        }
+    }
+
+    /// Reihenfolge der Abspielprogramme: zuerst `JANUS_PLAYER`, dann das
+    /// gewünschte ("aplay", "paplay", "pw-play"; "auto" = keins), dann die
+    /// übrigen installierten in der Reihenfolge aplay, pw-play, paplay.
+    pub fn order(preferred: &str) -> Vec<Backend> {
+        let mut list = Vec::new();
         if let Ok(cmd) = std::env::var("JANUS_PLAYER") {
             if !cmd.trim().is_empty() {
-                return Backend::Custom(cmd);
+                list.push(Backend::Custom(cmd));
             }
         }
-        if in_path("pw-play") {
-            Backend::PwPlay
-        } else if in_path("paplay") {
-            Backend::Paplay
-        } else if in_path("aplay") {
-            Backend::Aplay
-        } else {
-            Backend::None
+        let wanted = Backend::from_name(preferred);
+        if wanted.installed() {
+            list.push(wanted.clone());
         }
+        for name in janus_core::settings::SOUND_PLAYERS {
+            let b = Backend::from_name(name);
+            if b != wanted && b.installed() {
+                list.push(b);
+            }
+        }
+        list
+    }
+
+    /// Das erste installierte Programm (wie "automatisch").
+    pub fn detect() -> Backend {
+        Backend::order("auto")
+            .into_iter()
+            .next()
+            .unwrap_or(Backend::None)
     }
 
     pub fn name(&self) -> &str {
@@ -296,11 +335,13 @@ impl Backend {
             Backend::Paplay => "paplay",
             Backend::Aplay => "aplay",
             Backend::Custom(c) => c,
-            Backend::None => "keins",
+            Backend::None => janus_core::i18n::tr("keins", "none"),
         }
     }
 
     /// Befehl zum Abspielen einer Datei, `None` wenn das Format nicht geht.
+    /// Bei aplay mit weniger als 100 % kommt die Datei über stdin (siehe
+    /// [`scaled_wav`]); dann steht statt der Datei "-" am Ende.
     pub fn command(&self, file: &Path, volume: u8) -> Option<Command> {
         let mut cmd = match self {
             Backend::PwPlay => {
@@ -314,14 +355,15 @@ impl Backend {
                 c
             }
             Backend::Aplay => {
-                let wav = file
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
-                if !wav {
+                if !is_wav(file) {
                     return None;
                 }
                 let mut c = Command::new("aplay");
                 c.arg("-q");
+                if volume < 100 {
+                    c.arg("-");
+                    return Some(c);
+                }
                 c
             }
             Backend::Custom(line) => {
@@ -337,39 +379,211 @@ impl Backend {
     }
 }
 
-/// Spielt Töne eines Themas ab.
+fn is_wav(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+}
+
+/// WAV mit 16-Bit-PCM leiser rechnen (für aplay, das keine Lautstärke kennt).
+/// Andere WAV-Arten kommen unverändert zurück.
+pub fn scaled_wav(data: &[u8], volume: u8) -> Vec<u8> {
+    let mut out = data.to_vec();
+    if data.len() < 12 || &data[0..4] != b"RIFF" || &data[8..12] != b"WAVE" || volume >= 100 {
+        return out;
+    }
+    let mut pos = 12;
+    let mut pcm16 = false;
+    while pos + 8 <= data.len() {
+        let id = &data[pos..pos + 4];
+        let len = u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+            as usize;
+        let body = pos + 8;
+        let end = (body + len).min(data.len());
+        if id == b"fmt " && end >= body + 16 {
+            let format = u16::from_le_bytes([data[body], data[body + 1]]);
+            let bits = u16::from_le_bytes([data[body + 14], data[body + 15]]);
+            pcm16 = format == 1 && bits == 16;
+        } else if id == b"data" {
+            if !pcm16 {
+                return out;
+            }
+            let mut i = body;
+            while i + 1 < end {
+                let v = i16::from_le_bytes([data[i], data[i + 1]]) as i32 * volume as i32 / 100;
+                out[i..i + 2].copy_from_slice(&(v as i16).to_le_bytes());
+                i += 2;
+            }
+            return out;
+        }
+        pos = body + len + (len & 1);
+    }
+    out
+}
+
+/// Spielt Töne eines Themas ab. Geht ein Abspielprogramm nicht (fehlt,
+/// bricht mit Fehler ab), nimmt Janus von selbst das nächste und spielt den
+/// Ton damit noch einmal.
 pub struct Sounds {
     pub theme: Theme,
-    pub backend: Backend,
+    /// Abspielprogramme in der Reihenfolge, in der sie versucht werden.
+    pub backends: Vec<Backend>,
+    current: Arc<AtomicUsize>,
+    scaled: Mutex<HashMap<PathBuf, Arc<Vec<u8>>>>,
 }
 
 impl Sounds {
+    /// Mit automatischer Wahl (aplay, sonst pw-play, sonst paplay).
     pub fn new(theme: Theme) -> Self {
+        Sounds::with_player(theme, "auto")
+    }
+
+    /// Mit gewünschtem Abspielprogramm ("auto", "aplay", "paplay", "pw-play").
+    pub fn with_player(theme: Theme, player: &str) -> Self {
         Sounds {
             theme,
-            backend: Backend::detect(),
+            backends: Backend::order(player),
+            current: Arc::new(AtomicUsize::new(0)),
+            scaled: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Das Programm, das gerade benutzt wird.
+    pub fn backend(&self) -> Backend {
+        self.backends
+            .get(self.current.load(Ordering::Relaxed))
+            .cloned()
+            .unwrap_or(Backend::None)
     }
 
     /// Spielt einen Ton, ohne zu warten. Fehlende Töne werden still übergangen.
     pub fn play(&self, key: &str) -> Result<(), BoxError> {
-        let Some(file) = self.theme.files.get(key) else {
+        let Some(file) = self.theme.files.get(key).cloned() else {
             return Ok(());
         };
-        let Some(mut cmd) = self.backend.command(file, self.theme.volume) else {
-            return Ok(());
-        };
-        let mut child = cmd
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        // Den Prozess im Hintergrund einsammeln, damit keine Zombies bleiben.
+        let start = self.current.load(Ordering::Relaxed);
+        let jobs: Vec<PlayJob> = self
+            .backends
+            .iter()
+            .enumerate()
+            .skip(start)
+            .map(|(i, b)| {
+                let stdin = (*b == Backend::Aplay && self.theme.volume < 100 && is_wav(&file))
+                    .then(|| self.scaled(&file))
+                    .flatten();
+                (i, b.clone(), stdin)
+            })
+            .collect();
+        let volume = self.theme.volume;
+        let current = Arc::clone(&self.current);
+        // Im Hintergrund: abspielen, und wenn es nicht geht, das nächste
+        // Programm nehmen (und es für alle weiteren Töne behalten).
         std::thread::spawn(move || {
-            let _ = child.wait();
+            for (i, backend, stdin) in jobs {
+                let Some(mut cmd) = backend.command(&file, volume) else {
+                    continue; // Format geht damit nicht (aplay und OGG)
+                };
+                let ok = run_player(&mut cmd, stdin.as_deref().map(Vec::as_slice));
+                if ok {
+                    return;
+                }
+                if current
+                    .compare_exchange(i, i + 1, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    eprintln!(
+                        "{} {} – {}",
+                        janus_core::i18n::tr(
+                            "Töne: Abspielprogramm geht nicht:",
+                            "Sounds: player does not work:"
+                        ),
+                        backend.name(),
+                        janus_core::i18n::tr("nehme das nächste.", "taking the next one.")
+                    );
+                }
+            }
         });
         Ok(())
     }
+
+    fn scaled(&self, file: &Path) -> Option<Arc<Vec<u8>>> {
+        let mut cache = self.scaled.lock().ok()?;
+        if let Some(d) = cache.get(file) {
+            return Some(Arc::clone(d));
+        }
+        let data = Arc::new(scaled_wav(&std::fs::read(file).ok()?, self.theme.volume));
+        cache.insert(file.to_path_buf(), Arc::clone(&data));
+        Some(data)
+    }
+}
+
+/// Ein Versuch: Nummer des Programms, Programm, Daten für stdin (aplay leiser).
+type PlayJob = (usize, Backend, Option<Arc<Vec<u8>>>);
+
+/// Ein Abspielprogramm laufen lassen; `true`, wenn es geklappt hat.
+fn run_player(cmd: &mut Command, stdin: Option<&[u8]>) -> bool {
+    use std::io::Write;
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
+    let Ok(mut child) = cmd.spawn() else {
+        return false;
+    };
+    if let (Some(data), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        let _ = pipe.write_all(data);
+    }
+    child.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Ergebnis eines Probetons (für `janus --sound-test`).
+pub struct PlayerTest {
+    pub backend: Backend,
+    pub installed: bool,
+    pub ok: bool,
+    /// Fehlermeldung des Programms (gekürzt).
+    pub message: String,
+}
+
+/// Jedes bekannte Abspielprogramm einen Ton spielen lassen und warten.
+pub fn test_players(file: &Path, volume: u8) -> Vec<PlayerTest> {
+    janus_core::settings::SOUND_PLAYERS
+        .iter()
+        .map(|name| {
+            let backend = Backend::from_name(name);
+            let installed = backend.installed();
+            let mut result = PlayerTest {
+                backend: backend.clone(),
+                installed,
+                ok: false,
+                message: String::new(),
+            };
+            if !installed {
+                return result;
+            }
+            // Immer mit voller Datei, damit die Meldung des Programms echt ist.
+            let Some(mut cmd) = backend.command(file, 100) else {
+                result.message = "Format".into();
+                return result;
+            };
+            let _ = volume;
+            match cmd.stdin(Stdio::null()).stdout(Stdio::null()).output() {
+                Ok(out) => {
+                    result.ok = out.status.success();
+                    result.message = String::from_utf8_lossy(&out.stderr)
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(160)
+                        .collect();
+                }
+                Err(e) => result.message = e.to_string(),
+            }
+            result
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -431,9 +645,59 @@ mod tests {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         assert_eq!(args, vec!["--volume=0.70", "/x/rolle-schalter.ogg"]);
+        let c = Backend::Aplay.command(Path::new("/x/a.wav"), 80).unwrap();
+        let args: Vec<_> = c
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args, vec!["-q", "-"]);
         let c = Backend::Custom("echo spiele".into())
             .command(f, 100)
             .unwrap();
         assert_eq!(c.get_program(), "echo");
+    }
+
+    #[test]
+    fn scales_pcm16() {
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(1u16.to_le_bytes()); // PCM
+        wav.extend(1u16.to_le_bytes()); // mono
+        wav.extend(8000u32.to_le_bytes());
+        wav.extend(16000u32.to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(16u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(4u32.to_le_bytes());
+        wav.extend(1000i16.to_le_bytes());
+        wav.extend((-2000i16).to_le_bytes());
+        let out = scaled_wav(&wav, 50);
+        let n = out.len();
+        assert_eq!(i16::from_le_bytes([out[n - 4], out[n - 3]]), 500);
+        assert_eq!(i16::from_le_bytes([out[n - 2], out[n - 1]]), -1000);
+        assert_eq!(&out[..n - 4], &wav[..n - 4]);
+        assert_eq!(scaled_wav(b"OggS", 50), b"OggS");
+    }
+
+    #[test]
+    fn falls_back_to_the_next_player() {
+        // Ein Programm, das immer scheitert, und eins, das klappt.
+        let d = temp_dir("fallback");
+        std::fs::write(d.join("start.wav"), b"RIFF").unwrap();
+        let theme = Theme::load(&d).unwrap();
+        let mut s = Sounds::with_player(theme, "auto");
+        s.backends = vec![
+            Backend::Custom("false".into()),
+            Backend::Custom("touch".into()),
+        ];
+        s.play("start").unwrap();
+        for _ in 0..50 {
+            if s.backend() == Backend::Custom("touch".into()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(s.backend(), Backend::Custom("touch".into()));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

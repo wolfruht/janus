@@ -77,7 +77,11 @@ impl Host {
                     };
                     self.start(dir, m, choice.granted.clone(), choice.keys.clone());
                 }
-                Err(e) => eprintln!("Erweiterung in {}: {e}", dir.display()),
+                Err(e) => janus_core::eprintln_tr!(
+                    "Erweiterung in {}: {e}",
+                    "Extension in {}: {e}",
+                    dir.display()
+                ),
             }
         }
     }
@@ -106,7 +110,7 @@ impl Host {
             .name(name)
             .spawn(move || supervise(dir, m, granted, keys, stdin, child, stop, tx));
         if let Err(e) = spawned {
-            eprintln!("Erweiterung {}: {e}", r.id);
+            janus_core::eprintln_tr!("Erweiterung {}: {e}", "Extension {}: {e}", r.id);
             return;
         }
         self.running.push(r);
@@ -309,7 +313,11 @@ fn supervise(
             return;
         }
         let wait = [1, 5, 30][crashes.len() - 1];
-        eprintln!("Erweiterung {} beendet, Neustart in {wait} s", m.id);
+        janus_core::eprintln_tr!(
+            "Erweiterung {} beendet, Neustart in {wait} s",
+            "Extension {} ended, restart in {wait} s",
+            m.id
+        );
         for _ in 0..wait * 10 {
             if stop.load(Ordering::SeqCst) {
                 return;
@@ -336,7 +344,11 @@ fn read_messages(out: impl Read, m: &Manifest, tx: &Sender<Input>) {
         }
         if buf.len() as u64 > MAX_LINE && !buf.ends_with(b"\n") {
             // Überlange Zeile: Rest bis zum Zeilenende verwerfen.
-            eprintln!("[{}] Zeile über 64 KiB verworfen", m.id);
+            janus_core::eprintln_tr!(
+                "[{}] Zeile über 64 KiB verworfen",
+                "[{}] line over 64 KiB dropped",
+                m.id
+            );
             let mut rest = Vec::new();
             if reader.read_until(b'\n', &mut rest).unwrap_or(0) == 0 {
                 return;
@@ -365,8 +377,9 @@ fn read_messages(out: impl Read, m: &Manifest, tx: &Sender<Input>) {
             continue;
         }
         let Ok(msg) = Json::parse(line) else {
-            eprintln!(
+            janus_core::eprintln_tr!(
                 "[{}] kein JSON: {}",
+                "[{}] not JSON: {}",
                 m.id,
                 line.chars().take(80).collect::<String>()
             );
@@ -407,7 +420,11 @@ fn to_input(msg: &Json, m: &Manifest) -> Option<Input> {
         // Befehle kommen aus extension.ini; "register" ist nur die Bestätigung.
         "register" => return None,
         other => {
-            eprintln!("[{}] unbekannte Nachricht: {other}", m.id);
+            janus_core::eprintln_tr!(
+                "[{}] unbekannte Nachricht: {other}",
+                "[{}] unknown message: {other}",
+                m.id
+            );
             return None;
         }
     };

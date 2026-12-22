@@ -28,16 +28,17 @@ detect_pm() {
 
 # Pakete, die Janus zum Laufen braucht.
 #   Sprachausgabe, Barrierefreiheits-Bus, GTK 3 (Einstellungsfenster),
-#   Klangausgabe, BRLTTY (Treiber für Braillezeilen)
+#   alle drei Abspielprogramme für Töne (aplay, pw-play, paplay – gewählt
+#   wird in den Einstellungen), BRLTTY (Treiber für Braillezeilen)
 runtime_packages() {
     case "$1" in
-        apt-get) echo "speech-dispatcher espeak-ng at-spi2-core libgtk-3-0t64|libgtk-3-0 pipewire-bin|pulseaudio-utils|alsa-utils brltty" ;;
-        dnf|yum) echo "speech-dispatcher espeak-ng at-spi2-core gtk3 pipewire-utils|pulseaudio-utils|alsa-utils brltty" ;;
-        zypper)  echo "speech-dispatcher espeak-ng at-spi2-core libgtk-3-0|gtk3 pipewire-tools|pulseaudio-utils|alsa-utils brltty" ;;
-        pacman)  echo "speech-dispatcher espeak-ng at-spi2-core gtk3 pipewire|libpulse|alsa-utils brltty" ;;
-        apk)     echo "speech-dispatcher espeak-ng at-spi2-core gtk+3.0 pipewire-tools|pulseaudio-utils|alsa-utils brltty" ;;
-        xbps-install) echo "speech-dispatcher espeak-ng at-spi2-core gtk+3 pipewire|pulseaudio-utils|alsa-utils brltty" ;;
-        eopkg)   echo "speech-dispatcher espeak-ng at-spi2-core libgtk-3 pipewire|pulseaudio|alsa-utils brltty" ;;
+        apt-get) echo "speech-dispatcher espeak-ng at-spi2-core libgtk-3-0t64|libgtk-3-0 alsa-utils pipewire-bin pulseaudio-utils brltty" ;;
+        dnf|yum) echo "speech-dispatcher espeak-ng at-spi2-core gtk3 alsa-utils pipewire-utils pulseaudio-utils brltty" ;;
+        zypper)  echo "speech-dispatcher espeak-ng at-spi2-core libgtk-3-0|gtk3 alsa-utils pipewire-tools pulseaudio-utils brltty" ;;
+        pacman)  echo "speech-dispatcher espeak-ng at-spi2-core gtk3 alsa-utils pipewire libpulse brltty" ;;
+        apk)     echo "speech-dispatcher espeak-ng at-spi2-core gtk+3.0 alsa-utils pipewire-tools pulseaudio-utils brltty" ;;
+        xbps-install) echo "speech-dispatcher espeak-ng at-spi2-core gtk+3 alsa-utils pipewire pulseaudio-utils brltty" ;;
+        eopkg)   echo "speech-dispatcher espeak-ng at-spi2-core libgtk-3 alsa-utils pipewire pulseaudio brltty" ;;
         *) echo "" ;;
     esac
 }
@@ -173,8 +174,9 @@ pm_install() {
         done
     fi
     if [ "${#missing[@]}" -gt 0 ]; then
-        say "Nicht installiert (fehlt in den Paketquellen oder heißt anders): ${missing[*]}"
-        say "Janus läuft meist trotzdem; diese Pakete bei Bedarf von Hand nachinstallieren."
+        command -v t > /dev/null 2>&1 || t() { printf '%s' "$1"; }
+        say "$(t "Nicht installiert (fehlt in den Paketquellen oder heißt anders):" "Not installed (missing in the package sources or named differently):") ${missing[*]}"
+        say "$(t "Janus läuft meist trotzdem; diese Pakete bei Bedarf von Hand nachinstallieren." "Janus usually runs anyway; install these packages by hand if needed.")"
     fi
     return 0
 }

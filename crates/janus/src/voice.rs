@@ -65,7 +65,19 @@ fn de_en(de: &str, en: &str) -> String {
 fn run(req: &ListenRequest, stop: &AtomicBool, tx: &mpsc::Sender<Input>) -> Result<String, String> {
     let s = &req.settings;
     // Erst prüfen, ob die Erkennung da ist – sonst spricht man ins Leere.
-    let engine = Engine::find(s, &req.language)?;
+    // Fehlt sie, gleich die Einrichtung anbieten.
+    let engine = match Engine::find(s, &req.language) {
+        Ok(e) => e,
+        Err(msg) => {
+            if offer_setup() {
+                return Err(de_en(
+                    "Die Spracheingabe ist noch nicht eingerichtet. Gleich kommt die Frage, ob Whisper oder Vosk eingerichtet werden soll.",
+                    "Voice input is not set up yet. A question follows whether Whisper or Vosk should be set up.",
+                ));
+            }
+            return Err(msg);
+        }
+    };
     // Vosk-Modell schon laden, während aufgenommen wird.
     let preload = match &engine {
         Engine::Vosk { library, model } => {
@@ -344,6 +356,38 @@ pub fn find_whisper_model(s: &VoiceSettings, lang: &str) -> Option<PathBuf> {
     models.into_iter().next()
 }
 
+/// Das Fenster „Spracheingabe einrichten“ öffnen (janus-settings
+/// --setup-voice), nachdem Janus ausgeredet hat. Höchstens einmal pro Minute,
+/// damit mehrfaches Janus+V nicht mehrere Fenster öffnet.
+fn offer_setup() -> bool {
+    use std::sync::atomic::AtomicU64;
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    if cfg!(test) {
+        return false;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let last = LAST.load(Ordering::Relaxed);
+    if last != 0 && now.saturating_sub(last) < 60 {
+        return false;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        let exe = crate::helper_exe("janus-settings");
+        if let Err(e) = std::process::Command::new(&exe)
+            .arg("--setup-voice")
+            .stdin(std::process::Stdio::null())
+            .spawn()
+        {
+            eprintln!("{}: {e}", exe.display());
+        }
+    });
+    true
+}
+
 fn missing_hint() -> String {
     de_en(
         "Installieren im Einstellungsfenster, Register Spracheingabe, oder mit install-voice.sh.",
@@ -472,7 +516,11 @@ mod vosk {
                 // SAFETY: Name nullterminiert.
                 let p = unsafe { dlsym(h, concat!($n, "\0").as_ptr() as *const c_char) };
                 if p.is_null() {
-                    return Err(format!("libvosk: {} fehlt", $n));
+                    return Err(janus_core::trf!(
+                        "libvosk: {} fehlt",
+                        "libvosk: {} is missing",
+                        $n
+                    ));
                 }
                 // SAFETY: Signatur wie in vosk_api.h.
                 unsafe { std::mem::transmute::<*mut c_void, $t>(p) }

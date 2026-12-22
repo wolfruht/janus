@@ -191,18 +191,120 @@ impl Drop for Uinput {
 /// freigegeben werden können.
 #[derive(Default)]
 struct Shared {
-    grabbed: Vec<File>,
+    /// Abgefangene Geräte (Pfad, Datei).
+    grabbed: Vec<(String, File)>,
+    /// Geräte, die gerade gelesen werden.
+    open: std::collections::HashSet<String>,
+    /// Nach einem Fehler beim Weiterreichen freigegeben: nichts mehr abfangen.
+    released: bool,
 }
 
 impl Shared {
     fn release_all(&mut self) {
-        for f in &self.grabbed {
+        for (_, f) in &self.grabbed {
             // SAFETY: gültiger Deskriptor; 0 = freigeben.
             unsafe {
                 ioctl(f.as_raw_fd(), EVIOCGRAB, 0 as c_int);
             }
         }
         self.grabbed.clear();
+        self.released = true;
+    }
+
+    /// Ein Gerät ist weg (abgesteckt, Ruhezustand, Bluetooth …).
+    fn forget(&mut self, path: &str) {
+        self.open.remove(path);
+        self.grabbed.retain(|(p, f)| {
+            if p == path {
+                // SAFETY: gültiger Deskriptor; 0 = freigeben (falls es noch da ist).
+                unsafe {
+                    ioctl(f.as_raw_fd(), EVIOCGRAB, 0 as c_int);
+                }
+            }
+            p != path
+        });
+    }
+}
+
+fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Eine Tastatur öffnen, ggf. abfangen und in einem eigenen Faden lesen.
+fn open_keyboard(
+    kb: &Keyboard,
+    grab: bool,
+    shared: &Arc<Mutex<Shared>>,
+    tx: &Sender<Input>,
+    start: Instant,
+) -> Result<(), String> {
+    if lock(shared).open.contains(&kb.path) {
+        return Ok(());
+    }
+    let file = File::open(&kb.path).map_err(|e| format!("{} ({}): {e}", kb.name, kb.path))?;
+    if grab && !lock(shared).released {
+        // SAFETY: gültiger Deskriptor; 1 = abfangen.
+        let r = unsafe { ioctl(file.as_raw_fd(), EVIOCGRAB, 1 as c_int) };
+        if r == 0 {
+            if let Ok(dup) = file.try_clone() {
+                lock(shared).grabbed.push((kb.path.clone(), dup));
+            }
+        }
+    }
+    lock(shared).open.insert(kb.path.clone());
+    let tx = tx.clone();
+    let shared2 = Arc::clone(shared);
+    let path = kb.path.clone();
+    std::thread::Builder::new()
+        .name(format!("evdev-{}", kb.path))
+        .spawn(move || read_loop(file, path, tx, start, shared2))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Tastaturen kommen und gehen (USB, Bluetooth, nach dem Ruhezustand, eigene
+/// virtuelle Geräte anderer Programme): alle zwei Sekunden nachsehen, neue
+/// öffnen. „Tastatur getrennt“ sagt Janus nur, wenn mehrere Sekunden lang
+/// gar keine Tastatur mehr da ist, und „wieder da“, sobald eine zurückkommt.
+fn watch_keyboards(grab: bool, shared: Arc<Mutex<Shared>>, tx: Sender<Input>, start: Instant) {
+    let mut empty_since: Option<Instant> = None;
+    let mut announced = false;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if let Ok(list) = find_keyboards() {
+            for kb in &list {
+                if let Err(e) = open_keyboard(kb, grab, &shared, &tx, start) {
+                    if !lock(&shared).open.is_empty() {
+                        continue; // z. B. noch keine Rechte am neuen Gerät
+                    }
+                    eprintln!("evdev: {e}");
+                }
+            }
+        }
+        let none = lock(&shared).open.is_empty();
+        if none {
+            let since = *empty_since.get_or_insert_with(Instant::now);
+            if !announced && since.elapsed() >= std::time::Duration::from_secs(5) {
+                announced = true;
+                if tx
+                    .send(Input::BackendError(
+                        janus_core::i18n::tr("Tastatur getrennt", "Keyboard disconnected").into(),
+                    ))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        } else {
+            empty_since = None;
+            if announced {
+                announced = false;
+                let _ = tx.send(Input::Event(janus_core::Event::Announcement {
+                    text: janus_core::i18n::tr("Tastatur wieder da", "Keyboard back").into(),
+                    important: false,
+                }));
+            }
+        }
     }
 }
 
@@ -219,7 +321,11 @@ impl KeySink for Sink {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .release_all();
-            return Err(format!("Weiterreichen fehlgeschlagen, Tastatur freigegeben: {e}").into());
+            return Err(janus_core::trf!(
+                "Weiterreichen fehlgeschlagen, Tastatur freigegeben: {e}",
+                "Passing keys on failed, keyboard released: {e}"
+            )
+            .into());
         }
         Ok(())
     }
@@ -254,7 +360,11 @@ impl InputSource for EvdevKeyboard {
     fn start(&mut self, tx: Sender<Input>) -> Result<(), BoxError> {
         let keyboards = find_keyboards()?;
         if keyboards.is_empty() {
-            return Err("keine Tastatur in /proc/bus/input/devices gefunden".into());
+            return Err(janus_core::i18n::tr(
+                "keine Tastatur in /proc/bus/input/devices gefunden",
+                "no keyboard found in /proc/bus/input/devices",
+            )
+            .into());
         }
         // Erst die virtuelle Tastatur, dann abfangen – nie umgekehrt.
         let mut grab = self.grab;
@@ -283,36 +393,23 @@ impl InputSource for EvdevKeyboard {
         }
         let mut opened = 0;
         let mut errors = Vec::new();
-        for kb in keyboards {
-            let file = match File::open(&kb.path) {
-                Ok(f) => f,
-                Err(e) => {
-                    errors.push(format!("{} ({}): {e}", kb.name, kb.path));
-                    continue;
-                }
-            };
-            if grab {
-                // SAFETY: gültiger Deskriptor; 1 = abfangen.
-                let r = unsafe { ioctl(file.as_raw_fd(), EVIOCGRAB, 1 as c_int) };
-                if r == 0 {
-                    if let Ok(dup) = file.try_clone() {
-                        self.shared
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .grabbed
-                            .push(dup);
-                    }
-                }
+        for kb in &keyboards {
+            match open_keyboard(kb, grab, &self.shared, &tx, start) {
+                Ok(()) => opened += 1,
+                Err(e) => errors.push(e),
             }
+        }
+        if opened > 0 {
+            let shared = Arc::clone(&self.shared);
             let tx = tx.clone();
             std::thread::Builder::new()
-                .name(format!("evdev-{}", kb.path))
-                .spawn(move || read_loop(file, tx, start))?;
-            opened += 1;
+                .name("evdev-watch".into())
+                .spawn(move || watch_keyboards(grab, shared, tx, start))?;
         }
         if opened == 0 {
-            return Err(format!(
+            return Err(janus_core::trf!(
                 "keine Tastatur lesbar: {}. Ist der Benutzer in der Gruppe 'input'?",
+                "no keyboard readable: {}. Is the user in the group 'input'?",
                 errors.join("; ")
             )
             .into());
@@ -325,13 +422,23 @@ impl InputSource for EvdevKeyboard {
     }
 }
 
-fn read_loop(mut file: File, tx: Sender<Input>, start: Instant) {
+fn read_loop(
+    mut file: File,
+    path: String,
+    tx: Sender<Input>,
+    start: Instant,
+    shared: Arc<Mutex<Shared>>,
+) {
     let mut buf = [0u8; EVENT_SIZE];
     loop {
-        if file.read_exact(&mut buf).is_err() {
-            let _ = tx.send(Input::BackendError(
-                janus_core::i18n::tr("Tastatur getrennt", "Keyboard disconnected").into(),
-            ));
+        if let Err(e) = file.read_exact(&mut buf) {
+            // Einzelnes Gerät weg: nur merken; ob gar keine Tastatur mehr da
+            // ist, entscheidet watch_keyboards.
+            janus_core::eprintln_tr!(
+                "evdev: {path} getrennt ({e})",
+                "evdev: {path} disconnected ({e})"
+            );
+            lock(&shared).forget(&path);
             return;
         }
         let ev = RawEvent::from_bytes(&buf);

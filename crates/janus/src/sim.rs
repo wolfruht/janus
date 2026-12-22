@@ -1,9 +1,9 @@
 //! Simulations-Backend: spielt drei Anwendungen vor, damit man den Kern ohne
 //! echten Desktop ausprobieren kann.
 //!
-//! * "Editor (Wine)" – eine Windows-Anwendung mit Dialog "Speichern unter",
+//! * janus_core::i18n::tr("Editor (Wine)", "Editor (Wine)") – eine Windows-Anwendung mit Dialog janus_core::i18n::tr("Speichern unter", "Save as"),
 //!   so wie sie später über UIA/MSAA aus Wine käme.
-//! * "Dateien (GTK)" – eine Linux-Anwendung, wie sie über AT-SPI käme.
+//! * janus_core::i18n::tr("Dateien (GTK)", "Files (GTK)") – eine Linux-Anwendung, wie sie über AT-SPI käme.
 //! * "Firefox" – eine Webseite zum Ausprobieren von Lese- und Fokusmodus.
 //!
 //! Mit `Alt+Tab` wechselt man zwischen ihnen – genau das soll Janus später
@@ -57,43 +57,87 @@ impl Model {
 
     fn build(&mut self) {
         // --- Windows-Anwendung unter Wine ---
-        self.add(Node::new("wine", Role::Application, "Editor (Wine)"), None);
         self.add(
-            Node::new("wine.win", Role::Window, "brief.txt – Editor"),
+            Node::new(
+                "wine",
+                Role::Application,
+                janus_core::i18n::tr("Editor (Wine)", "Editor (Wine)"),
+            ),
+            None,
+        );
+        self.add(
+            Node::new(
+                "wine.win",
+                Role::Window,
+                janus_core::i18n::tr("brief.txt – Editor", "letter.txt – Editor"),
+            ),
             Some("wine"),
         );
         self.add(
-            Node::new("wine.menu", Role::MenuBar, "Menüleiste"),
+            Node::new(
+                "wine.menu",
+                Role::MenuBar,
+                janus_core::i18n::tr("Menüleiste", "Menu bar"),
+            ),
             Some("wine.win"),
         );
         self.add(
-            Node::new("wine.doc", Role::Edit, "Textbereich")
-                .with_value("Liebe Grüße aus Augsburg")
-                .with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "wine.doc",
+                Role::Edit,
+                janus_core::i18n::tr("Textbereich", "Text area"),
+            )
+            .with_value(janus_core::i18n::tr(
+                "Liebe Grüße aus Augsburg",
+                "Best wishes from Augsburg",
+            ))
+            .with_states(StateSet::FOCUSABLE),
             Some("wine.win"),
         );
         self.add(
-            Node::new("wine.dlg", Role::Dialog, "Speichern unter"),
+            Node::new(
+                "wine.dlg",
+                Role::Dialog,
+                janus_core::i18n::tr("Speichern unter", "Save as"),
+            ),
             Some("wine.win"),
         );
         self.add(
-            Node::new("wine.name", Role::Edit, "Dateiname")
-                .with_value("brief.txt")
-                .with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "wine.name",
+                Role::Edit,
+                janus_core::i18n::tr("Dateiname", "File name"),
+            )
+            .with_value("brief.txt")
+            .with_states(StateSet::FOCUSABLE),
             Some("wine.dlg"),
         );
         self.utf8 = true;
         self.add(
-            Node::new("wine.utf8", Role::CheckBox, "Als UTF-8 speichern")
-                .with_states(StateSet::FOCUSABLE | StateSet::CHECKED),
+            Node::new(
+                "wine.utf8",
+                Role::CheckBox,
+                janus_core::i18n::tr("Als UTF-8 speichern", "Save as UTF-8"),
+            )
+            .with_states(StateSet::FOCUSABLE | StateSet::CHECKED),
             Some("wine.dlg"),
         );
         self.add(
-            Node::new("wine.save", Role::Button, "Speichern").with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "wine.save",
+                Role::Button,
+                janus_core::i18n::tr("Speichern", "Save"),
+            )
+            .with_states(StateSet::FOCUSABLE),
             Some("wine.dlg"),
         );
         self.add(
-            Node::new("wine.cancel", Role::Button, "Abbrechen").with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "wine.cancel",
+                Role::Button,
+                janus_core::i18n::tr("Abbrechen", "Cancel"),
+            )
+            .with_states(StateSet::FOCUSABLE),
             Some("wine.dlg"),
         );
         self.dialog_open = true;
@@ -102,20 +146,35 @@ impl Model {
             .to_vec();
 
         // --- Linux-Anwendung über AT-SPI ---
-        self.add(Node::new("gtk", Role::Application, "Dateien (GTK)"), None);
         self.add(
-            Node::new("gtk.win", Role::Window, "Persönlicher Ordner"),
+            Node::new(
+                "gtk",
+                Role::Application,
+                janus_core::i18n::tr("Dateien (GTK)", "Files (GTK)"),
+            ),
+            None,
+        );
+        self.add(
+            Node::new(
+                "gtk.win",
+                Role::Window,
+                janus_core::i18n::tr("Persönlicher Ordner", "Home folder"),
+            ),
             Some("gtk"),
         );
         self.add(
-            Node::new("gtk.list", Role::List, "Dateien"),
+            Node::new(
+                "gtk.list",
+                Role::List,
+                janus_core::i18n::tr("Dateien", "Files"),
+            ),
             Some("gtk.win"),
         );
         for (i, name) in ["Dokumente", "Musik", "sftpc", "tcap"].iter().enumerate() {
             self.add(
                 Node::new(format!("gtk.item{i}"), Role::ListItem, *name)
                     .with_states(StateSet::FOCUSABLE | StateSet::COLLAPSED)
-                    .with_description("Ordner"),
+                    .with_description(janus_core::i18n::tr("Ordner", "Folder")),
                 Some("gtk.list"),
             );
         }
@@ -127,13 +186,20 @@ impl Model {
             Node::new(
                 "ff.win",
                 Role::Window,
-                "Janus – Projektseite – Mozilla Firefox",
+                janus_core::i18n::tr(
+                    "Janus – Projektseite – Mozilla Firefox",
+                    "Janus – project page – Mozilla Firefox",
+                ),
             ),
             Some("ff"),
         );
         self.add(
-            Node::new("ff.doc", Role::Document, "Janus – Projektseite")
-                .with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "ff.doc",
+                Role::Document,
+                janus_core::i18n::tr("Janus – Projektseite", "Janus – project page"),
+            )
+            .with_states(StateSet::FOCUSABLE),
             Some("ff.win"),
         );
         self.add(
@@ -143,9 +209,10 @@ impl Model {
             Some("ff.doc"),
         );
         self.add(
-            Node::new("ff.p1", Role::Text, "").with_text(
+            Node::new("ff.p1", Role::Text, "").with_text(janus_core::i18n::tr(
                 "Ein Screenreader für Linux und Windows, inspiriert von \u{FFFC} und \u{FFFC}.",
-            ),
+                "A screen reader for Linux and Windows, inspired by \u{FFFC} and \u{FFFC}.",
+            )),
             Some("ff.doc"),
         );
         self.add(
@@ -162,15 +229,18 @@ impl Model {
         );
         self.add(
             Node::new("ff.h2", Role::Heading, "")
-                .with_text("Funktionen")
+                .with_text(janus_core::i18n::tr("Funktionen", "Features"))
                 .with_level(2),
             Some("ff.doc"),
         );
         self.add(Node::new("ff.list", Role::List, ""), Some("ff.doc"));
         for (i, t) in [
-            "Lesemodus mit Schnellnavigation",
-            "Braille über BRLTTY",
-            "Wine-Brücke (geplant)",
+            janus_core::i18n::tr(
+                "Lesemodus mit Schnellnavigation",
+                "Browse mode with quick navigation",
+            ),
+            janus_core::i18n::tr("Braille über BRLTTY", "Braille through BRLTTY"),
+            janus_core::i18n::tr("Wine-Brücke (geplant)", "Wine bridge (planned)"),
         ]
         .iter()
         .enumerate()
@@ -182,16 +252,26 @@ impl Model {
         }
         self.add(
             Node::new("ff.h3", Role::Heading, "")
-                .with_text("Suche")
+                .with_text(janus_core::i18n::tr("Suche", "Search"))
                 .with_level(2),
             Some("ff.doc"),
         );
         self.add(
-            Node::new("ff.q", Role::Edit, "Suchbegriff").with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "ff.q",
+                Role::Edit,
+                janus_core::i18n::tr("Suchbegriff", "Search term"),
+            )
+            .with_states(StateSet::FOCUSABLE),
             Some("ff.doc"),
         );
         self.add(
-            Node::new("ff.go", Role::Button, "Suchen").with_states(StateSet::FOCUSABLE),
+            Node::new(
+                "ff.go",
+                Role::Button,
+                janus_core::i18n::tr("Suchen", "Search"),
+            )
+            .with_states(StateSet::FOCUSABLE),
             Some("ff.doc"),
         );
         self.order[2] = ["ff.doc", "ff.a1", "ff.a2", "ff.q", "ff.go"]
@@ -253,7 +333,7 @@ impl Model {
                 self.send(Event::NodeRemoved(id("wine.dlg")));
                 if saved {
                     self.send(Event::Announcement {
-                        text: "Datei gespeichert".into(),
+                        text: janus_core::i18n::tr("Datei gespeichert", "File saved").into(),
                         important: false,
                     });
                 }
@@ -264,12 +344,12 @@ impl Model {
             "ff.a1" | "ff.a2" => {
                 let name = if n.0 == "ff.a1" { "Verbatim" } else { "Odilia" };
                 self.send(Event::Announcement {
-                    text: format!("Link geöffnet: {name}"),
+                    text: janus_core::trf!("Link geöffnet: {name}", "Link opened: {name}"),
                     important: false,
                 });
             }
             "ff.go" => self.send(Event::Announcement {
-                text: "Suche gestartet".into(),
+                text: janus_core::i18n::tr("Suche gestartet", "Search started").into(),
                 important: false,
             }),
             s if s.starts_with("gtk.item") => {
@@ -280,7 +360,7 @@ impl Model {
                 });
             }
             _ => self.send(Event::Announcement {
-                text: "Keine Aktion verfügbar".into(),
+                text: janus_core::i18n::tr("Keine Aktion verfügbar", "No action available").into(),
                 important: false,
             }),
         }
@@ -337,7 +417,7 @@ impl AccessibilityBackend for SimBackend {
                 children: Vec::new(),
             }),
             Action::SetCaret(..) | Action::GetExtents(_) => {}
-            Action::TypeText(t) => println!("[Eingabe] {t}"),
+            Action::TypeText(t) => janus_core::println_tr!("[Eingabe] {t}", "[Input] {t}"),
         }
         Ok(())
     }

@@ -435,9 +435,11 @@ pub fn janus_command(state: &State, c: u16) -> Option<Command> {
         code::DOWN => Command::FirstChildObject,
         code::ENTER => Command::Activate,
         code::BACKSPACE => Command::NavigatorToFocus,
-        // Janus+Leertaste geht Bereich für Bereich vor; Janus+Strg+Leertaste
-        // nimmt sofort das ganze Dokument bzw. Fenster.
+        // Janus+Leertaste geht Bereich für Bereich vor (bis zum ganzen
+        // Dokument und Fenster), Janus+Umschalt+Leertaste einen zurück;
+        // Janus+Strg+Leertaste nimmt sofort das ganze Dokument bzw. Fenster.
         code::SPACE if ctrl => Command::ForceBrowseMode,
+        code::SPACE if shift => Command::SmallerRegion,
         code::SPACE => Command::ToggleBrowseMode,
         code::F5 => Command::RefreshBuffer,
         code::PAGEUP => Command::BrailleScrollBack,

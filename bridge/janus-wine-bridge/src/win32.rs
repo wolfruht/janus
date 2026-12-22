@@ -117,7 +117,7 @@ pub fn wine_version() -> Option<String> {
         let get: extern "C" fn() -> *const c_char = std::mem::transmute(f);
         let v = get();
         if v.is_null() {
-            return Some("unbekannt".into());
+            return Some(janus_core::i18n::tr("unbekannt", "unknown").into());
         }
         Some(CStr::from_ptr(v).to_string_lossy().into_owned())
     }
@@ -281,7 +281,7 @@ impl WinApi for Win32Api {
         let owner_draw = style & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE) != 0;
         if owner_draw && style & LBS_HASSTRINGS == 0 {
             // Selbst gezeichnete Liste ohne Text: wenigstens die Nummer.
-            return format!("Eintrag {}", i + 1);
+            return janus_core::trf!("Eintrag {}", "Entry {}", i + 1);
         }
         let len = match self.send(h, LB_GETTEXTLEN, i, 0) {
             Some(n) if (n as isize) >= 0 => n,

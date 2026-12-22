@@ -216,7 +216,7 @@ NEW_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$PROJECT/Cargo.toml" | head 
 
 step "$(t "Janus $NEW_VERSION bauen" "Build Janus $NEW_VERSION")"
 # Braille braucht keine Bauoption: Janus spricht BrlAPI selbst (reines Rust).
-(cd "$PROJECT" && run cargo build --release -p janus -p janus-settings -p janus-ext -p janus-clock)
+(cd "$PROJECT" && run cargo build --release -p janus -p janus-settings -p janus-ext -p janus-clock -p janus-demo -p janus-demo-extension)
 
 BRIDGE_EXE="$PROJECT/target/x86_64-pc-windows-gnu/release/janus-wine-bridge.exe"
 BRIDGE_OK=0
@@ -259,6 +259,16 @@ if [ -x "$EXT_BIN_DIR/clock" ]; then
     root install -m 644 "$PROJECT/extensions/clock/extension.ini" "$PREFIX/share/janus/extensions/clock/extension.ini"
     root install -m 755 "$EXT_BIN_DIR/clock" "$PREFIX/share/janus/extensions/clock/clock"
 fi
+# Vorführung: Zusatzprogramm janus-demo und Erweiterung "demo" (aus;
+# einschalten mit janus-ext enable demo).
+if [ -x "$EXT_BIN_DIR/janus-demo" ]; then
+    root install -m 755 "$EXT_BIN_DIR/janus-demo" "$PREFIX/bin/janus-demo"
+fi
+if [ -x "$EXT_BIN_DIR/demo" ]; then
+    root mkdir -p "$PREFIX/share/janus/extensions/demo"
+    root install -m 644 "$PROJECT/extensions/demo/extension.ini" "$PREFIX/share/janus/extensions/demo/extension.ini"
+    root install -m 755 "$EXT_BIN_DIR/demo" "$PREFIX/share/janus/extensions/demo/demo"
+fi
 if [ -f "$PROJECT/crates/janus-extension/Cargo.toml" ]; then
     SRC_TMP="$(mktemp -d)"
     bash "$PROJECT/scripts/stage-source.sh" "$PROJECT" "$SRC_TMP/source"
@@ -267,6 +277,26 @@ if [ -f "$PROJECT/crates/janus-extension/Cargo.toml" ]; then
     root cp -r "$SRC_TMP/source" "$PREFIX/share/janus/source"
     rm -rf "$SRC_TMP"
 fi
+# Menüeintrag "Janus Spracheingabe einrichten" (neu ab 1.0.0-beta.20)
+VOICE_DESKTOP="$PREFIX/share/applications/janus-voice.desktop"
+if [ ! -f "$VOICE_DESKTOP" ]; then
+    if [ "$DRY" = 1 ]; then
+        echo "$(t "  würde $VOICE_DESKTOP anlegen" "  would create $VOICE_DESKTOP")"
+    else
+        printf '%s\n' '[Desktop Entry]
+Type=Application
+Name=Janus Spracheingabe einrichten
+Name[en]=Janus set up voice input
+Comment=Whisper oder Vosk für die Spracheingabe von Janus einrichten (Janus+V)
+Comment[en]=Set up Whisper or Vosk for the voice input of Janus (Janus+V)
+Exec=janus-settings --setup-voice
+Terminal=false
+Categories=Accessibility;Settings;
+Keywords=Screenreader;Spracheingabe;Whisper;Vosk;Diktieren;Voice;Dictation;' | "$SUDO" tee "$VOICE_DESKTOP" > /dev/null
+        say "$(t "Neu im Startmenü: Janus Spracheingabe einrichten." "New in the start menu: Janus set up voice input.")"
+    fi
+fi
+
 # Menüeintrag "Janus aktualisieren" (neu ab 1.0.0-beta.13)
 UPD_DESKTOP="$PREFIX/share/applications/janus-update.desktop"
 if [ ! -f "$UPD_DESKTOP" ]; then

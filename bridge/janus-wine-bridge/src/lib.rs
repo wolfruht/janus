@@ -206,7 +206,7 @@ impl<A: WinApi> Bridge<A> {
                     if raw.is_empty() {
                         String::new()
                     } else {
-                        format!("{} Zeichen", raw.chars().count())
+                        janus_core::trf!("{} Zeichen", "{} characters", raw.chars().count())
                     }
                 } else if style & ES_MULTILINE != 0 {
                     raw.lines().next().unwrap_or("").chars().take(200).collect()
@@ -282,7 +282,7 @@ impl<A: WinApi> Bridge<A> {
             .or_else(|| stem.strip_suffix(".EXE"))
             .unwrap_or(stem);
         let name = if stem.is_empty() {
-            "Windows-Programm".to_string()
+            janus_core::i18n::tr("Windows-Programm", "Windows program").to_string()
         } else {
             format!("{stem} (Windows)")
         };
@@ -545,11 +545,17 @@ pub fn run<A: WinApi>(api: A, version: &str, log: impl Fn(&str)) {
     loop {
         let Some(info) = ConnInfo::find() else {
             if waited == 0 {
-                log("Janus läuft noch nicht (keine Verbindungsdaten), warte …");
+                log(janus_core::i18n::tr(
+                    "Janus läuft noch nicht (keine Verbindungsdaten), warte …",
+                    "Janus is not running yet (no connection data), waiting …",
+                ));
             }
             waited += 1;
             if waited > 150 {
-                log("Janus nicht gefunden, Brücke beendet.");
+                log(janus_core::i18n::tr(
+                    "Janus nicht gefunden, Brücke beendet.",
+                    "Janus not found, bridge ended.",
+                ));
                 return;
             }
             std::thread::sleep(Duration::from_secs(2));
@@ -567,7 +573,10 @@ pub fn run<A: WinApi>(api: A, version: &str, log: impl Fn(&str)) {
             }
         };
         waited = 0;
-        log("Mit Janus verbunden.");
+        log(janus_core::i18n::tr(
+            "Mit Janus verbunden.",
+            "Connected to Janus.",
+        ));
         let _ = stream.set_nodelay(true);
         let mut writer = stream.try_clone().expect("Socket klonen");
         let (cmd_tx, cmd_rx) = mpsc::channel::<BridgeCmd>();
@@ -611,7 +620,10 @@ pub fn run<A: WinApi>(api: A, version: &str, log: impl Fn(&str)) {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        log("Verbindung zu Janus getrennt, verbinde neu …");
+        log(janus_core::i18n::tr(
+            "Verbindung zu Janus getrennt, verbinde neu …",
+            "Connection to Janus lost, reconnecting …",
+        ));
         std::thread::sleep(Duration::from_secs(1));
     }
 }

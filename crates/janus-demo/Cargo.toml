@@ -1,0 +1,11 @@
+[package]
+name = "janus-demo"
+description = "Vorführungen: Mikrofon und Ton von Janus aufnehmen oder als virtuelles Mikrofon / demonstrations: record microphone and Janus sound or use them as a virtual microphone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+janus-core = { path = "../janus-core" }

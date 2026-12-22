@@ -40,14 +40,14 @@ jobs:
         run: cargo test --workspace
       - name: Installationsdatei bauen
         run: ./scripts/build-run.sh
-      - name: Pakete .deb und .rpm
+      - name: Pakete .deb und .rpm (Janus und eigenes Paket der Wine-Brücke)
         run: ./scripts/build-packages.sh -o -m
       - name: Zip mit dem Quellcode
         run: git archive --format=zip --prefix=janus/ -o "dist/janus-$VERSION.zip" HEAD
       - name: Prüfsummen (für janus --update)
         run: |
           cd dist
-          sha256sum *.run *.deb *.rpm "janus-$VERSION.zip" > SHA256SUMS
+          sha256sum *.run *.deb *.rpm *.exe "janus-$VERSION.zip" > SHA256SUMS
       - name: Release anlegen und Dateien anhängen
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,5 +57,5 @@ jobs:
           case "$VERSION" in *-*) PRE="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" $PRE \
             --title "Janus $VERSION" \
-            --notes "Installieren: sh janus-$VERSION-linux-x86_64.run (als normaler Benutzer) oder das Paket: sudo apt install ./janus_*.deb bzw. sudo dnf install ./janus-*.rpm. Quellcode: janus-$VERSION.zip." \
-            dist/*.run dist/*.deb dist/*.rpm "dist/janus-$VERSION.zip" dist/SHA256SUMS
+            --notes "Installieren: sh janus-$VERSION-linux-x86_64.run (als normaler Benutzer) oder das Paket: sudo apt install ./janus_*.deb bzw. sudo dnf install ./janus-*.rpm. Wine-Brücke für Windows-Programme: Paket janus-wine-bridge (.deb/.rpm) oder janus-wine-bridge-$VERSION.exe. Quellcode: janus-$VERSION.zip." \
+            dist/*.run dist/*.deb dist/*.rpm dist/*.exe "dist/janus-$VERSION.zip" dist/SHA256SUMS

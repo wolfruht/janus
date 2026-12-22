@@ -123,11 +123,21 @@ fn read_message(s: &mut UnixStream) -> std::io::Result<(u32, u16, Vec<u8>)> {
 }
 
 fn socket_path() -> Result<std::path::PathBuf, Error> {
-    let name = std::env::var("WAYLAND_DISPLAY").map_err(|_| "WAYLAND_DISPLAY ist nicht gesetzt")?;
+    let name = std::env::var("WAYLAND_DISPLAY").map_err(|_| {
+        janus_core::i18n::tr(
+            "WAYLAND_DISPLAY ist nicht gesetzt",
+            "WAYLAND_DISPLAY is not set",
+        )
+    })?;
     if name.starts_with('/') {
         return Ok(name.into());
     }
-    let dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| "XDG_RUNTIME_DIR ist nicht gesetzt")?;
+    let dir = std::env::var("XDG_RUNTIME_DIR").map_err(|_| {
+        janus_core::i18n::tr(
+            "XDG_RUNTIME_DIR ist nicht gesetzt",
+            "XDG_RUNTIME_DIR is not set",
+        )
+    })?;
     Ok(std::path::Path::new(&dir).join(name))
 }
 
@@ -172,12 +182,22 @@ impl WaylandSwitcher {
                     }
                 }
                 (CALLBACK, 0) => break,
-                (DISPLAY, 0) => return Err("Wayland-Fehler beim Verbinden".into()),
+                (DISPLAY, 0) => {
+                    return Err(janus_core::i18n::tr(
+                        "Wayland-Fehler beim Verbinden",
+                        "Wayland error while connecting",
+                    )
+                    .into())
+                }
                 _ => {}
             }
         }
         let (Some((mname, mver)), Some(sname)) = (manager, seat) else {
-            return Err(format!("Compositor bietet {MANAGER_IFACE} nicht an").into());
+            return Err(janus_core::trf!(
+                "Compositor bietet {MANAGER_IFACE} nicht an",
+                "The compositor does not offer {MANAGER_IFACE}"
+            )
+            .into());
         };
         // Binden: wl_registry.bind(name, interface, version, neue id).
         let mut req = Vec::new();
@@ -213,7 +233,11 @@ impl WaylandSwitcher {
     pub fn list(&self) -> Result<Vec<(u32, String, String)>, Error> {
         let sh = self.lock();
         if sh.finished {
-            return Err("Compositor hat die Fensterliste beendet".into());
+            return Err(janus_core::i18n::tr(
+                "Compositor hat die Fensterliste beendet",
+                "The compositor ended the window list",
+            )
+            .into());
         }
         Ok(sh
             .tops
@@ -226,7 +250,11 @@ impl WaylandSwitcher {
     /// Holt ein Fenster nach vorne.
     pub fn activate(&self, id: u32) -> Result<(), Error> {
         if !self.lock().tops.iter().any(|t| t.id == id) {
-            return Err("Fenster gibt es nicht mehr".into());
+            return Err(janus_core::i18n::tr(
+                "Fenster gibt es nicht mehr",
+                "the window no longer exists",
+            )
+            .into());
         }
         let mut a = Vec::new();
         put_u32(&mut a, SEAT);

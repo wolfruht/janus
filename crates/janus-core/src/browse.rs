@@ -70,6 +70,9 @@ pub struct Browse {
     pub region: bool,
     /// Nach dem Aufbau alles vorlesen (Janus+Strg+Leertaste).
     pub read_all: bool,
+    /// Kleinere Bereiche, aus denen heraus vergrößert wurde (der letzte ist
+    /// der nächstkleinere); für Janus+Umschalt+Leertaste.
+    pub smaller: Vec<NodeId>,
     index: HashMap<NodeId, usize>,
 }
 
@@ -88,6 +91,7 @@ impl Browse {
             forced: false,
             region: false,
             read_all: false,
+            smaller: Vec::new(),
             index: HashMap::new(),
         }
     }
@@ -515,32 +519,37 @@ pub fn to_reading(state: &mut State) -> Vec<Effect> {
     mode_effects(false)
 }
 
-/// Janus+Leertaste. Ohne Lesemodus: bereichsweiser Lesemodus um den Fokus.
-/// Wird schon ein Bereich gelesen: der nächstgrößere Bereich, nach dem ganzen
-/// Fenster zurück in den Fokusmodus. In einem Dokument (Webseite) wie
-/// gewohnt: zwischen Lese- und Fokusmodus umschalten.
+/// Janus+Leertaste, überall gleich: Im Lesemodus des ganzen Dokuments geht
+/// es in den Fokusmodus (wie gewohnt). Aus dem Fokusmodus (oder ohne
+/// Lesemodus) kommt der kleinste Bereich um den Fokus, jeder weitere Druck
+/// nimmt den nächstgrößeren – über das ganze Dokument bis zum ganzen
+/// Fenster –, danach geht es zurück in den Fokusmodus.
 pub fn toggle(state: &mut State) -> Vec<Effect> {
-    let window_focus_mode = state.browse.as_ref().is_some_and(|b| {
-        b.forced
-            && !b.region
-            && b.focus_mode
-            && state
-                .tree
-                .get(&b.doc)
-                .is_some_and(|n| n.role != Role::Document)
-    });
     match state.browse.as_mut() {
         Some(b) if b.region && !b.focus_mode => region(state),
-        // Fenster (kein Dokument) im Fokusmodus: von vorn mit dem kleinsten
-        // Bereich anfangen. So geht es auch mit "Lesemodus beim Öffnen":
-        // ganzes Fenster → Fokusmodus → Bereich → größerer Bereich → …
-        Some(_) if window_focus_mode => region(state),
+        Some(b) if b.focus_mode => region(state),
         Some(b) => {
-            b.focus_mode = !b.focus_mode;
+            b.focus_mode = true;
             b.auto_focus = false;
-            mode_effects(b.focus_mode)
+            mode_effects(true)
         }
         None => region(state),
+    }
+}
+
+/// Janus+Umschalt+Leertaste: zurück zum nächstkleineren Bereich. Ohne
+/// Bereich: der kleinste Bereich um den Fokus.
+pub fn smaller_region(state: &mut State) -> Vec<Effect> {
+    let Some(b) = state.browse.as_ref().filter(|b| b.region && !b.focus_mode) else {
+        return region(state);
+    };
+    let mut smaller = b.smaller.clone();
+    match smaller.pop() {
+        Some(root) if state.tree.get(&root).is_some() => open_region(state, root, smaller),
+        _ => vec![Effect::Speak {
+            text: tr("Kleinster Bereich", "Smallest region").into(),
+            priority: Priority::Interrupt,
+        }],
     }
 }
 
@@ -620,6 +629,14 @@ fn is_region(n: &Node) -> bool {
 pub fn region(state: &mut State) -> Vec<Effect> {
     let current = state.browse.as_ref().filter(|b| b.region && !b.focus_mode);
     let widening = current.is_some();
+    // Beim Vergrößern merken, woher es kam (für Janus+Umschalt+Leertaste).
+    let smaller = current
+        .map(|b| {
+            let mut v = b.smaller.clone();
+            v.push(b.doc.clone());
+            v
+        })
+        .unwrap_or_default();
     let start = match current {
         // Schon bereichsweise: beim Elternteil des Bereichs weitersuchen.
         Some(b) => {
@@ -677,6 +694,11 @@ pub fn region(state: &mut State) -> Vec<Effect> {
             },
         ];
     };
+    open_region(state, root, smaller)
+}
+
+/// Lesemodus für genau diesen Bereich aufbauen.
+fn open_region(state: &mut State, root: NodeId, smaller: Vec<NodeId>) -> Vec<Effect> {
     let name = state
         .tree
         .get(&root)
@@ -685,6 +707,7 @@ pub fn region(state: &mut State) -> Vec<Effect> {
     let mut b = Browse::new(root.clone());
     b.forced = true;
     b.region = true;
+    b.smaller = smaller;
     state.browse = Some(b);
     vec![
         Effect::Sound("browse-mode"),
@@ -1955,17 +1978,114 @@ mod tests {
     }
 
     #[test]
-    fn janus_space_still_toggles_on_web_pages() {
+    fn janus_space_steps_through_regions_in_documents_too() {
+        // Wie Thunderbird: Fenster mit Ordnerliste und Nachricht (Dokument),
+        // in der Nachricht eine Liste.
+        let mut s = State::new();
+        add(
+            &mut s,
+            Node::new("tb", Role::Application, "Thunderbird"),
+            None,
+        );
+        add(
+            &mut s,
+            Node::new("win", Role::Window, "Posteingang"),
+            Some("tb"),
+        );
+        add(
+            &mut s,
+            Node::new("folders", Role::Tree, "Ordner"),
+            Some("win"),
+        );
+        add(
+            &mut s,
+            Node::new("inbox", Role::TreeItem, "Posteingang"),
+            Some("folders"),
+        );
+        add(
+            &mut s,
+            Node::new("msg", Role::Document, "Einladung"),
+            Some("win"),
+        );
+        add(
+            &mut s,
+            Node::new("p", Role::Text, "").with_text("Hallo Wolfram"),
+            Some("msg"),
+        );
+        add(
+            &mut s,
+            Node::new("todo", Role::List, "Mitbringen"),
+            Some("msg"),
+        );
+        add(
+            &mut s,
+            Node::new("li", Role::ListItem, "")
+                .with_text("Salat")
+                .with_states(StateSet::FOCUSABLE),
+            Some("todo"),
+        );
+        reduce(&mut s, Event::FocusChanged(NodeId::new("msg")).into());
+        reduce(&mut s, Event::SubtreeLoaded(NodeId::new("msg")).into());
+        assert!(is_reading(&s));
+        s.navigator = Some(NodeId::new("li"));
+        s.focus = Some(NodeId::new("li"));
+
+        // Lesemodus → Fokusmodus (wie gewohnt).
+        let fx = reduce(&mut s, Command::ToggleBrowseMode.into());
+        assert_eq!(spoken(&fx), vec!["Fokusmodus"]);
+        // Dann Bereich für Bereich: Liste, ganzes Dokument, ganzes Fenster.
+        let t = spoken(&reduce(&mut s, Command::ToggleBrowseMode.into())).join(" ");
+        assert!(t.starts_with("Bereich: Mitbringen"), "{t}");
+        let t = spoken(&reduce(&mut s, Command::ToggleBrowseMode.into())).join(" ");
+        assert!(t.starts_with("Bereich: Einladung"), "{t}");
+        let t = spoken(&reduce(&mut s, Command::ToggleBrowseMode.into())).join(" ");
+        assert!(t.starts_with("Bereich: Posteingang"), "{t}");
+
+        // Janus+Umschalt+Leertaste geht zurück: Dokument, Liste, Schluss.
+        let t = spoken(&reduce(&mut s, Command::SmallerRegion.into())).join(" ");
+        assert!(t.starts_with("Bereich: Einladung"), "{t}");
+        reduce(&mut s, Event::SubtreeLoaded(NodeId::new("msg")).into());
+        let all: Vec<String> = s
+            .browse
+            .as_ref()
+            .unwrap()
+            .lines
+            .iter()
+            .map(|l| l.text.clone())
+            .collect();
+        let all = all.join(" | ");
+        assert!(
+            all.contains("Hallo Wolfram") && all.contains("Salat"),
+            "{all}"
+        );
+        assert!(!all.contains("Ordner"), "nur das Dokument: {all}");
+        let t = spoken(&reduce(&mut s, Command::SmallerRegion.into())).join(" ");
+        assert!(t.starts_with("Bereich: Mitbringen"), "{t}");
+        assert_eq!(
+            spoken(&reduce(&mut s, Command::SmallerRegion.into())),
+            vec!["Kleinster Bereich"]
+        );
+
+        // Wieder vergrößern bis über das Fenster hinaus: Fokusmodus.
+        reduce(&mut s, Command::ToggleBrowseMode.into());
+        reduce(&mut s, Command::ToggleBrowseMode.into());
+        let fx = reduce(&mut s, Command::ToggleBrowseMode.into());
+        assert!(
+            spoken(&fx).contains(&"Fokusmodus".to_string()),
+            "{:?}",
+            spoken(&fx)
+        );
+    }
+
+    #[test]
+    fn janus_shift_space_without_region_starts_the_smallest() {
         let mut s = page();
         load(&mut s);
-        assert_eq!(
-            spoken(&reduce(&mut s, Command::ToggleBrowseMode.into())),
-            vec!["Fokusmodus"]
-        );
-        assert_eq!(
-            spoken(&reduce(&mut s, Command::ToggleBrowseMode.into())),
-            vec!["Lesemodus"]
-        );
+        s.focus = Some(NodeId::new("q"));
+        s.navigator = Some(NodeId::new("q"));
+        reduce(&mut s, Command::ToggleBrowseMode.into());
+        let t = spoken(&reduce(&mut s, Command::SmallerRegion.into())).join(" ");
+        assert!(t.starts_with("Bereich: Rust"), "{t}");
     }
 
     #[test]

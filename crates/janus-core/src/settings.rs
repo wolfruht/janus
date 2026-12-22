@@ -78,6 +78,35 @@ pub struct SoundSettings {
     /// Klangthema, leer = keine Klänge.
     pub theme: String,
     pub roles: crate::RoleSounds,
+    /// Abspielprogramm: "auto", "aplay", "paplay" oder "pw-play".
+    pub player: String,
+}
+
+/// Die Abspielprogramme für Töne, in der Reihenfolge von "automatisch".
+pub const SOUND_PLAYERS: [&str; 3] = ["aplay", "pw-play", "paplay"];
+
+/// Wert für das Abspielprogramm lesen: "auto", "aplay", "paplay", "pw-play".
+pub fn parse_player(v: &str) -> String {
+    match v.trim().to_lowercase().as_str() {
+        "aplay" | "alsa" => "aplay",
+        "paplay" | "pulseaudio" | "pulse" => "paplay",
+        "pw-play" | "pwplay" | "pipewire" => "pw-play",
+        _ => "auto",
+    }
+    .to_string()
+}
+
+fn player_text(player: &str, german: bool) -> &str {
+    match player {
+        "auto" | "" => {
+            if german {
+                "automatisch"
+            } else {
+                "automatic"
+            }
+        }
+        p => p,
+    }
 }
 
 /// Sprache von Janus selbst (Ansagen, Fenster, Datei).
@@ -326,6 +355,7 @@ impl Default for Settings {
             sound: SoundSettings {
                 theme: "standard".into(),
                 roles: crate::RoleSounds::Additional,
+                player: "auto".into(),
             },
             general: GeneralSettings {
                 window_titles: true,
@@ -518,6 +548,7 @@ impl Settings {
                     }
                 }
                 ("sound", "thema" | "theme") => s.sound.theme = v.into(),
+                ("sound", "abspielprogramm" | "player") => s.sound.player = parse_player(v),
                 ("sound", "rollentoene" | "rollentöne" | "role_sounds") => {
                     s.sound.roles = match low.as_str() {
                         "aus" | "off" => crate::RoleSounds::Off,
@@ -643,6 +674,7 @@ impl Settings {
             crate::RoleSounds::Additional => "additional",
             crate::RoleSounds::Instead => "instead",
         };
+        let player = player_text(&self.sound.player, false);
         let lang = match self.general.language {
             UiLanguage::Auto => "auto",
             UiLanguage::German => "german",
@@ -686,6 +718,9 @@ impl Settings {
              theme = {}\n\
              # off, additional, instead (sound instead of role name)\n\
              role_sounds = {roles}\n\
+             # program that plays the sounds: automatic (aplay, else pw-play, else paplay),\n\
+             # aplay (ALSA), pw-play (PipeWire), paplay (PulseAudio)\n\
+             player = {player}\n\
              \n\
              [General]\n\
              # announce the window title when a program reports nothing on switching\n\
@@ -817,6 +852,7 @@ impl Settings {
             crate::RoleSounds::Additional => "zusaetzlich",
             crate::RoleSounds::Instead => "statt",
         };
+        let player = player_text(&self.sound.player, true);
         let lang = match self.general.language {
             UiLanguage::Auto => "automatisch",
             UiLanguage::German => "deutsch",
@@ -860,6 +896,9 @@ impl Settings {
              thema = {}\n\
              # aus, zusaetzlich, statt (Ton statt Rollenname)\n\
              rollentoene = {roles}\n\
+             # Abspielprogramm für die Töne: automatisch (aplay, sonst pw-play, sonst paplay),\n\
+             # aplay (ALSA), pw-play (PipeWire), paplay (PulseAudio)\n\
+             abspielprogramm = {player}\n\
              \n\
              [Allgemein]\n\
              # Fenstertitel ansagen, wenn ein Programm beim Wechsel nichts meldet\n\
@@ -1011,6 +1050,7 @@ mod tests {
         s.keyboard.janus_key = JanusKey::Insert;
         s.keyboard.echo = Echo::Words;
         s.sound.roles = crate::RoleSounds::Instead;
+        s.sound.player = "aplay".into();
         s.general.window_titles = false;
         s.general.browse_on_open = true;
         s.general.focus_follows_browse = false;

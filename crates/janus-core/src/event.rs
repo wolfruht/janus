@@ -139,8 +139,8 @@ pub enum Command {
     /// Braillezeile weiterblättern.
     BrailleScrollForward,
     BrailleScrollBack,
-    /// Zwischen Lesemodus und Fokusmodus umschalten (NVDA: Einfg+Leertaste).
-    /// Ohne Dokument wird der Lesemodus für das Fenster erzwungen.
+    /// Janus+Leertaste: im Lesemodus des ganzen Dokuments in den Fokusmodus,
+    /// sonst Bereich für Bereich bis zum ganzen Fenster, dann Fokusmodus.
     ToggleBrowseMode,
     /// Lesemodus für das aktuelle Fenster erzwingen, auch wenn Janus es nicht
     /// als Dokument erkennt (Janus+Strg+Leertaste).
@@ -149,6 +149,8 @@ pub enum Command {
     /// Symbolleiste oder ein Dialog. Wiederholt: nächstgrößerer Bereich
     /// (Janus+Leertaste außerhalb von Dokumenten).
     RegionBrowseMode,
+    /// Zurück zum nächstkleineren Bereich (Janus+Umschalt+Leertaste).
+    SmallerRegion,
     /// Puffer des Lesemodus neu aufbauen (NVDA: Einfg+F5).
     RefreshBuffer,
     /// Wie VoiceOver: mit dem Objekt interagieren (in Symbolleiste, Liste,

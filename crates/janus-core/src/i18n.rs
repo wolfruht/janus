@@ -68,6 +68,35 @@ pub fn tr(de: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+/// Formatierter Text in der aktuellen Sprache:
+/// `trf!("Datei {name} fehlt", "File {name} is missing")`.
+#[macro_export]
+macro_rules! trf {
+    ($de:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        if $crate::i18n::language() == $crate::i18n::Lang::De {
+            format!($de $(, $arg)*)
+        } else {
+            format!($en $(, $arg)*)
+        }
+    };
+}
+
+/// `eprintln!` in der aktuellen Sprache.
+#[macro_export]
+macro_rules! eprintln_tr {
+    ($de:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        eprintln!("{}", $crate::trf!($de, $en $(, $arg)*))
+    };
+}
+
+/// `println!` in der aktuellen Sprache.
+#[macro_export]
+macro_rules! println_tr {
+    ($de:literal, $en:literal $(, $arg:expr)* $(,)?) => {
+        println!("{}", $crate::trf!($de, $en $(, $arg)*))
+    };
+}
+
 fn is_de() -> bool {
     language() == Lang::De
 }

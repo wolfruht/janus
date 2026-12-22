@@ -12,6 +12,7 @@ mod update;
 #[cfg(unix)]
 mod voice;
 
+use janus_core::i18n::tr;
 use janus_core::platform::{
     AccessibilityBackend, BrailleOutput, InputSource, KeySink, SpeechOutput,
 };
@@ -107,7 +108,7 @@ impl Outputs {
             },
             Effect::Sound(name) => {
                 if self.print_sounds {
-                    println!("[Klang   ] {name}");
+                    println!("[{}] {name}", janus_core::i18n::tr("Klang   ", "Sound   "));
                 }
                 match &self.sounds {
                     Some(s) => s.play(name),
@@ -145,12 +146,12 @@ impl Outputs {
             if let Effect::Platform(janus_core::Action::TypeText(_)) = &fx {
                 // Nie den Text ausgeben (Diktat, Braille-Tastatur); den
                 // Grund aber ansagen, sonst wartet man vergeblich.
-                eprintln!("Fehler bei TypeText: {e}");
+                janus_core::eprintln_tr!("Fehler bei TypeText: {e}", "Error with TypeText: {e}");
                 let msg = e.to_string();
                 control::mirror(&msg);
                 let _ = self.speech.speak(&msg, false);
             } else {
-                eprintln!("Fehler bei {fx:?}: {e}");
+                janus_core::eprintln_tr!("Fehler bei {fx:?}: {e}", "Error with {fx:?}: {e}");
             }
         }
     }
@@ -232,7 +233,12 @@ impl Outputs {
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::null())
                 .spawn()
-                .map_err(|e| format!("Großschrift-Fenster nicht gestartet ({e})"))?;
+                .map_err(|e| {
+                    janus_core::trf!(
+                        "Großschrift-Fenster nicht gestartet ({e})",
+                        "Large print window not started ({e})"
+                    )
+                })?;
             self.large_print = Some(LargePrint {
                 child,
                 size,
@@ -245,7 +251,10 @@ impl Outputs {
             .child
             .stdin
             .as_mut()
-            .ok_or("Großschrift-Fenster ohne Eingabe")?
+            .ok_or(janus_core::i18n::tr(
+                "Großschrift-Fenster ohne Eingabe",
+                "large print window without input",
+            ))?
             .write_all(format!("{line}\n").as_bytes());
         if res.is_err() {
             self.large_print = None; // beim nächsten Text neu starten
@@ -265,7 +274,7 @@ impl Outputs {
                 // Bei einem Fehler eine leere Liste schicken, damit der
                 // Umschalter nicht hängen bleibt.
                 let list = sw.list().unwrap_or_else(|e| {
-                    eprintln!("Fensterliste: {e}");
+                    janus_core::eprintln_tr!("Fensterliste: {e}", "Window list: {e}");
                     Vec::new()
                 });
                 if let Some(tx) = &self.tx {
@@ -310,7 +319,13 @@ fn open_settings_window() -> Result<(), janus_core::platform::BoxError> {
         .stdin(std::process::Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("Einstellungsfenster nicht gefunden ({e})").into())
+        .map_err(|e| {
+            janus_core::trf!(
+                "Einstellungsfenster nicht gefunden ({e})",
+                "Settings window not found ({e})"
+            )
+            .into()
+        })
 }
 
 /// Steuerung eines laufenden Janus von außen: "Janus Übungen" aus dem
@@ -714,7 +729,10 @@ mod control {
     pub fn serve(_tx: std::sync::mpsc::Sender<janus_core::Input>) {}
     pub fn mirror(_text: &str) {}
     pub fn send_once(_args: &[String]) -> i32 {
-        eprintln!("Fernsteuerung gibt es derzeit nur unter Linux. / Remote control is currently only available on Linux.");
+        janus_core::eprintln_tr!(
+            "Fernsteuerung gibt es derzeit nur unter Linux.",
+            "Remote control is currently only available on Linux."
+        );
         1
     }
     pub fn session() -> i32 {
@@ -757,6 +775,8 @@ const GERMAN_OPTIONS: &[(&str, &str)] = &[
     ("--keine-wine-bruecke", "--no-wine-bridge"),
     ("--keine-erweiterungen", "--no-extensions"),
     ("--klangthemen", "--sound-themes"),
+    ("--klangtest", "--sound-test"),
+    ("--abspielprogramm", "--player"),
     ("--klangthema", "--sound-theme"),
     ("--rollentoene", "--role-sounds"),
     ("--keine-klaenge", "--no-sounds"),
@@ -823,7 +843,10 @@ fn expand_short(args: Vec<String>) -> Result<Vec<String>, String> {
         while i < chars.len() {
             let c = chars[i];
             let Some((_, long, takes_value)) = SHORT.iter().find(|(s, _, _)| *s == c) else {
-                return Err(format!("Unbekannte Option -{c} (Hilfe mit -h)"));
+                return Err(janus_core::trf!(
+                    "Unbekannte Option -{c} (Hilfe mit -h)",
+                    "Unknown option -{c} (help with -h)"
+                ));
             };
             out.push(long.to_string());
             let rest: String = chars[i + 1..].iter().collect();
@@ -867,6 +890,8 @@ Options, if you want something different (short or long):
   -r, --role-sounds MODE    replace | additional | off
   -q, --no-sounds           without sounds
   -K, --sound-themes        list the sound themes found
+      --sound-test          play a sound with every player (aplay, pw-play, paplay)
+      --player NAME         player for sounds: automatic | aplay | pw-play | paplay
   -c, --console             speech only on the console, no Speech Dispatcher
   -g, --login-screen        run on the login screen (without Wine)
   -p, --while-pid PID       quit as soon as this process ends
@@ -919,6 +944,8 @@ Optionen, falls man etwas anders haben will (kurz oder lang):
   -r, --role-sounds MODUS   ersetzen | zusaetzlich | aus
   -q, --no-sounds           ohne Töne
   -K, --sound-themes        gefundene Klangthemen auflisten
+      --sound-test          mit jedem Abspielprogramm einen Ton spielen (--klangtest)
+      --player NAME         Abspielprogramm: automatisch | aplay | pw-play | paplay
   -c, --console             Sprache nur auf der Konsole, kein Speech Dispatcher
   -g, --login-screen        Betrieb im Anmeldebildschirm (ohne Wine)
   -p, --while-pid PID       beenden, sobald dieser Prozess endet
@@ -999,9 +1026,18 @@ fn main() {
         list_sound_themes();
         return;
     }
+    if args.iter().any(|a| a == "--sound-test") {
+        let s = janus_core::Settings::load();
+        janus_core::i18n::set_language(s.general.language.resolve());
+        sound_test(&s);
+        return;
+    }
     let exercises = args.iter().any(|a| a == "--exercises");
     if exercises && control::ask_running("exercises") {
-        println!("Janus läuft schon; die Übungen starten dort. / Janus is running; the exercises start there.");
+        janus_core::println_tr!(
+            "Janus läuft schon; die Übungen starten dort.",
+            "Janus is running; the exercises start there."
+        );
         return;
     }
     let demo = args.iter().any(|a| a == "--demo");
@@ -1029,18 +1065,21 @@ fn main() {
         janus_speech::best_available()
     };
     if let Err(e) = speech.configure(&settings.effective_speech()) {
-        eprintln!("Sprachausgabe-Einstellungen: {e}");
+        janus_core::eprintln_tr!("Sprachausgabe-Einstellungen: {e}", "Speech settings: {e}");
     }
     let braille = if settings.braille.enabled || cells > 0 {
         janus_braille::best_available(cells)
     } else {
         None
     };
-    eprintln!(
+    janus_core::eprintln_tr!(
         "Janus {} – Sprache: {}, Braille: {}",
+        "Janus {} – speech: {}, braille: {}",
         env!("CARGO_PKG_VERSION"),
         speech.name(),
-        braille.as_ref().map_or("keine", |b| b.name())
+        braille
+            .as_ref()
+            .map_or(janus_core::i18n::tr("keine", "none"), |b| b.name())
     );
 
     let (tx, rx) = mpsc::channel::<Input>();
@@ -1088,17 +1127,33 @@ fn main() {
     }
     if let Some(s) = &out.sounds {
         let _ = s.play("start");
+        if s.backends.is_empty() {
+            let _ = tx.send(Input::Event(janus_core::Event::Announcement {
+                text: tr(
+                    "Töne sind stumm: kein Abspielprogramm installiert. Abhilfe: sudo apt install alsa-utils",
+                    "Sounds are silent: no player installed. Fix: sudo apt install alsa-utils",
+                )
+                .into(),
+                important: false,
+            }));
+        }
     }
 
     if let Some(b) = &mut out.braille {
         let _ = tx.send(Input::BrailleDisplayReady { cells: b.cells() });
         if let Err(e) = b.start_keys(tx.clone()) {
-            eprintln!("Braille-Tasten nicht verfügbar: {e}");
+            janus_core::eprintln_tr!(
+                "Braille-Tasten nicht verfügbar: {e}",
+                "Braille keys not available: {e}"
+            );
         }
     }
 
     if demo && !simulated {
-        eprintln!("--demo gibt es nur mit der Simulation.");
+        janus_core::eprintln_tr!(
+            "--demo gibt es nur mit der Simulation.",
+            "--demo only exists with the simulation."
+        );
         std::process::exit(2);
     }
     let sim = sim::SimBackend::new();
@@ -1109,7 +1164,7 @@ fn main() {
         "console" | "konsole" => Box::new(janus_linux::ConsoleBackend::new()),
         "uia" => Box::new(janus_windows::UiaBackend),
         other => {
-            eprintln!("Unbekanntes Backend: {other}");
+            janus_core::eprintln_tr!("Unbekanntes Backend: {other}", "Unknown backend: {other}");
             std::process::exit(2);
         }
     };
@@ -1127,12 +1182,20 @@ fn main() {
         }
     }
     if let Err(e) = started {
-        eprintln!("Backend {} konnte nicht starten: {e}", backend.name());
+        janus_core::eprintln_tr!(
+            "Backend {} konnte nicht starten: {e}",
+            "Backend {} could not start: {e}",
+            backend.name()
+        );
         if !simulated {
-            eprintln!("Zum Ausprobieren ohne Desktop: janus --sim oder janus --demo");
+            janus_core::eprintln_tr!(
+                "Zum Ausprobieren ohne Desktop: janus --sim oder janus --demo",
+                "To try it without a desktop: janus --sim or janus --demo"
+            );
             if backend_name == "atspi" {
-                eprintln!(
-                    "Auf der Textkonsole (ohne Desktop): janus --backend console / On the text console: janus --backend console"
+                janus_core::eprintln_tr!(
+                    "Auf der Textkonsole (ohne Desktop): janus --backend console",
+                    "On the text console (no desktop): janus --backend console"
                 );
             }
         }
@@ -1188,7 +1251,7 @@ fn main() {
 
     if simulated {
         out.keys = Some(Box::new(sim::SimKeySink::new(sim.clone())));
-        println!("{}", keys::HELP);
+        println!("{}", keys::help());
     } else {
         // Echter Betrieb: globale Tastatur und Fenstererkennung von selbst.
         if !has("--no-keyboard") {
@@ -1209,16 +1272,21 @@ fn main() {
                     out.switcher = Some(sw);
                     out.tx = Some(tx.clone());
                 }
-                Err(e) => eprintln!("Alt+Tab: Umschalter des Desktops ({e})"),
+                Err(e) => janus_core::eprintln_tr!(
+                    "Alt+Tab: Umschalter des Desktops ({e})",
+                    "Alt+Tab: switcher of the desktop ({e})"
+                ),
             }
         }
         if text_console {
-            eprintln!(
-                "Janus läuft auf der Textkonsole. Beenden: Janus+Q. Fernsteuerung: janus --remote."
+            janus_core::eprintln_tr!(
+                "Janus läuft auf der Textkonsole. Beenden: Janus+Q. Fernsteuerung: janus --remote.",
+                "Janus is running on the text console. Quit: Janus+Q. Remote control: janus --remote."
             );
         } else {
-            eprintln!(
-                "Janus läuft. Beenden: Janus+Q oder Strg+C. Befehle im Terminal: h für Hilfe."
+            janus_core::eprintln_tr!(
+                "Janus läuft. Beenden: Janus+Q oder Strg+C. Befehle im Terminal: h für Hilfe.",
+                "Janus is running. Quit: Janus+Q or Ctrl+C. Commands in the terminal: h for help."
             );
         }
     }
@@ -1229,7 +1297,11 @@ fn main() {
     if !text_console && stdin_in_foreground() {
         let mut keyboard = keys::ConsoleKeys::new(simulated.then_some(sim));
         if let Err(e) = keyboard.start(tx.clone()) {
-            eprintln!("Tastatur {} konnte nicht starten: {e}", keyboard.name());
+            janus_core::eprintln_tr!(
+                "Tastatur {} konnte nicht starten: {e}",
+                "Keyboard {} could not start: {e}",
+                keyboard.name()
+            );
         }
     }
     // Fernsteuerung (janus --send, janus --remote) geht auch in der Simulation.
@@ -1260,7 +1332,10 @@ fn main() {
                 }
             }
             if let Err(e) = out.speech.configure(&s.effective_speech()) {
-                eprintln!("Sprachausgabe-Einstellungen: {e}");
+                janus_core::eprintln_tr!(
+                    "Sprachausgabe-Einstellungen: {e}",
+                    "Speech settings: {e}"
+                );
             }
         }
         log.input(&input);
@@ -1298,11 +1373,11 @@ impl Protokoll {
         };
         let file = path.and_then(|p| match std::fs::File::create(&p) {
             Ok(f) => {
-                eprintln!("Protokoll wird geschrieben nach {p} (Tastendrücke werden nicht mitgeschrieben).");
+                janus_core::eprintln_tr!("Protokoll wird geschrieben nach {p} (Tastendrücke werden nicht mitgeschrieben).", "Log is written to {p} (key presses are not logged).");
                 Some(f)
             }
             Err(e) => {
-                eprintln!("Protokoll {p} konnte nicht angelegt werden: {e}");
+                janus_core::eprintln_tr!("Protokoll {p} konnte nicht angelegt werden: {e}", "Log {p} could not be created: {e}");
                 None
             }
         });
@@ -1355,9 +1430,13 @@ fn auto_backend() -> &'static str {
         }
     } else if cfg!(windows) {
         if let Some(v) = janus_windows::wine_version() {
-            eprintln!("Janus läuft unter Wine {v}.");
-            eprintln!(
-                "Tipp: Starte Janus besser unter Linux. Es erkennt Wine-Programme dort von selbst."
+            janus_core::eprintln_tr!(
+                "Janus läuft unter Wine {v}.",
+                "Janus is running under Wine {v}."
+            );
+            janus_core::eprintln_tr!(
+                "Tipp: Starte Janus besser unter Linux. Es erkennt Wine-Programme dort von selbst.",
+                "Tip: better start Janus under Linux. There it recognizes Wine programs by itself."
             );
         }
         "uia"
@@ -1468,15 +1547,19 @@ fn start_wine_bridge(tx: &mpsc::Sender<Input>) -> Option<WineServer> {
     match janus_linux::wine_bridge::BridgeServer::start(tx.clone()) {
         Ok(s) => {
             match janus_linux::wine_bridge::find_bridge_exe() {
-                Some(p) => eprintln!("Wine-Brücke bereit ({}).", p.display()),
-                None => eprintln!(
-                    "Wine-Brücke bereit, aber janus-wine-bridge.exe fehlt noch (scripts/install.sh baut sie)."
+                Some(p) => janus_core::eprintln_tr!("Wine-Brücke bereit ({}).", "Wine bridge ready ({}).", p.display()),
+                None => janus_core::eprintln_tr!(
+                    "Wine-Brücke bereit, aber janus-wine-bridge.exe fehlt noch (scripts/install.sh baut sie).",
+                    "Wine bridge ready, but janus-wine-bridge.exe is still missing (scripts/install.sh builds it)."
                 ),
             }
             Some(s)
         }
         Err(e) => {
-            eprintln!("Wine-Brücke nicht verfügbar: {e}");
+            janus_core::eprintln_tr!(
+                "Wine-Brücke nicht verfügbar: {e}",
+                "Wine bridge not available: {e}"
+            );
             None
         }
     }
@@ -1530,13 +1613,20 @@ fn start_window_watcher(tx: &mpsc::Sender<Input>, wine: Option<&WineServer>) {
         }) as Box<dyn FnMut(u32) + Send>
     });
     match janus_linux::x11::start_watcher(tx.clone(), on_wine) {
-        Ok(()) => eprintln!("Fenstererkennung aktiv: Wine-Programme werden erkannt."),
+        Ok(()) => janus_core::eprintln_tr!(
+            "Fenstererkennung aktiv: Wine-Programme werden erkannt.",
+            "Window detection active: Wine programs are recognized."
+        ),
         Err(e) => {
             let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland");
-            eprintln!(
+            janus_core::eprintln_tr!(
                 "Fenstererkennung nicht verfügbar ({e}){}",
+                "Window detection not available ({e}){}",
                 if wayland {
-                    "; unter Wayland nur für Programme über XWayland."
+                    janus_core::i18n::tr(
+                        "; unter Wayland nur für Programme über XWayland.",
+                        "; under Wayland only for programs through XWayland.",
+                    )
                 } else {
                     "."
                 }
@@ -1582,25 +1672,141 @@ fn load_sounds(
         None => settings.sound.roles,
     };
     state.sounds = theme.config();
-    let sounds = janus_sound::Sounds::new(theme);
+    let player = arg_value(args, "--player").unwrap_or(settings.sound.player.as_str());
+    let sounds =
+        janus_sound::Sounds::with_player(theme, &janus_core::settings::parse_player(player));
+    let order: Vec<&str> = sounds.backends.iter().map(|b| b.name()).collect();
     eprintln!(
-        "Klangthema: {} ({} Töne), abspielen mit: {}",
+        "{} {} ({} {}), {} {}",
+        tr("Klangthema:", "Sound theme:"),
         sounds.theme.name,
         state.sounds.available.len(),
-        sounds.backend.name()
+        tr("Töne", "sounds"),
+        tr("abspielen mit:", "played with:"),
+        if order.is_empty() {
+            tr("keins", "none").to_string()
+        } else {
+            order.join(tr(", sonst ", ", else "))
+        }
     );
-    if sounds.backend == janus_sound::Backend::None {
+    if sounds.backends.is_empty() {
         eprintln!(
-            "Kein Abspielprogramm gefunden (pw-play, paplay oder aplay). Töne bleiben stumm."
+            "{}",
+            tr(
+                "Kein Abspielprogramm gefunden (aplay, pw-play oder paplay). Töne bleiben stumm. Nachinstallieren: sudo apt install alsa-utils",
+                "No player found (aplay, pw-play or paplay). Sounds stay silent. Install one: sudo apt install alsa-utils",
+            )
         );
     }
     Some(sounds)
 }
 
+/// `janus --sound-test`: jedes Abspielprogramm spielt den Startton; zeigt,
+/// was geht, und welches Janus nimmt.
+fn sound_test(settings: &janus_core::Settings) {
+    let theme = janus_sound::Theme::find(if settings.sound.theme.trim().is_empty() {
+        "standard"
+    } else {
+        &settings.sound.theme
+    });
+    let theme = match theme {
+        Ok(t) => t,
+        Err(e) => {
+            println!(
+                "{} {e}",
+                tr("Kein Klangthema gefunden:", "No sound theme found:")
+            );
+            return;
+        }
+    };
+    let Some(file) = theme.files.get("start").cloned() else {
+        println!(
+            "{}",
+            tr(
+                "Im Klangthema fehlt der Startton.",
+                "The sound theme lacks the start sound."
+            )
+        );
+        return;
+    };
+    println!(
+        "{} {}",
+        tr("Klangthema:", "Sound theme:"),
+        theme.dir.display()
+    );
+    println!(
+        "{}",
+        tr(
+            "Jedes Abspielprogramm spielt jetzt den Startton. Hör hin:",
+            "Each player now plays the start sound. Listen:",
+        )
+    );
+    let mut working = Vec::new();
+    for r in janus_sound::test_players(&file, theme.volume) {
+        let name = r.backend.name().to_string();
+        let line = if !r.installed {
+            tr("nicht installiert", "not installed").to_string()
+        } else if r.ok {
+            working.push(name.clone());
+            tr("abgespielt", "played").to_string()
+        } else if r.message.is_empty() {
+            tr("Fehler", "error").to_string()
+        } else {
+            format!("{}: {}", tr("Fehler", "error"), r.message)
+        };
+        println!("  {name}: {line}");
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+    let wanted = janus_core::settings::parse_player(&settings.sound.player);
+    let sounds = janus_sound::Sounds::with_player(theme, &wanted);
+    println!(
+        "{} {}",
+        tr("Eingestellt:", "Set:"),
+        if wanted == "auto" {
+            tr("automatisch", "automatic")
+        } else {
+            wanted.as_str()
+        }
+    );
+    let first_working = sounds.backends.iter().find(|b| {
+        working.iter().any(|w| w == b.name()) || matches!(b, janus_sound::Backend::Custom(_))
+    });
+    match first_working.or(sounds.backends.first()) {
+        Some(b) => println!("{} {}", tr("Janus nimmt:", "Janus uses:"), b.name()),
+        None => println!(
+            "{}",
+            tr(
+                "Janus nimmt: keins – Töne bleiben stumm.",
+                "Janus uses: none – sounds stay silent."
+            )
+        ),
+    }
+    if working.is_empty() {
+        println!(
+            "{}",
+            tr(
+                "Kein Programm konnte abspielen. Nachinstallieren: sudo apt install alsa-utils pulseaudio-utils pipewire-bin",
+                "No program could play. Install: sudo apt install alsa-utils pulseaudio-utils pipewire-bin",
+            )
+        );
+    } else {
+        println!(
+            "{}",
+            tr(
+                "Welches du nimmst, stellst du in den Einstellungen ein (Register Klang, Abspielprogramm).",
+                "Choose which one in the settings (tab Sounds, Playback program).",
+            )
+        );
+    }
+}
+
 fn list_sound_themes() {
     let themes = janus_sound::list_themes();
     if themes.is_empty() {
-        println!("Keine Klangthemen gefunden. Gesucht in:");
+        janus_core::println_tr!(
+            "Keine Klangthemen gefunden. Gesucht in:",
+            "No sound themes found. Searched in:"
+        );
         for d in janus_sound::search_dirs() {
             println!("  {}", d.display());
         }
@@ -1611,14 +1817,17 @@ fn list_sound_themes() {
             Ok(t) => {
                 let missing = t.missing();
                 println!("{dir_name}: {} – {}", t.name, t.description);
-                println!("  Ordner: {}", path.display());
+                janus_core::println_tr!("  Ordner: {}", "  folder: {}", path.display());
                 if missing.is_empty() {
-                    println!("  vollständig");
+                    janus_core::println_tr!("  vollständig", "  complete");
                 } else {
-                    println!("  fehlt: {}", missing.join(", "));
+                    janus_core::println_tr!("  fehlt: {}", "  missing: {}", missing.join(", "));
                 }
             }
-            Err(e) => println!("{dir_name}: Fehler beim Laden: {e}"),
+            Err(e) => janus_core::println_tr!(
+                "{dir_name}: Fehler beim Laden: {e}",
+                "{dir_name}: error loading: {e}"
+            ),
         }
     }
 }
@@ -1634,18 +1843,27 @@ fn start_global_keyboard(args: &[String], tx: &mpsc::Sender<Input>, out: &mut Ou
             }
             if let Some(sink) = kb.key_sink() {
                 out.keys = Some(sink);
-                eprintln!("Globale Tastatur aktiv. Janus-Taste: Feststelltaste oder Einfügen. Beenden: Janus+Q.");
+                janus_core::eprintln_tr!("Globale Tastatur aktiv. Janus-Taste: Feststelltaste oder Einfügen. Beenden: Janus+Q.", "Global keyboard active. Janus key: Caps Lock or Insert. Quit: Janus+Q.");
             } else {
-                eprintln!("Globale Tastatur liest mit (nicht abgefangen).");
+                janus_core::eprintln_tr!(
+                    "Globale Tastatur liest mit (nicht abgefangen).",
+                    "Global keyboard is listening (not grabbed)."
+                );
             }
         }
-        Err(e) => eprintln!("Globale Tastatur nicht verfügbar: {e}"),
+        Err(e) => janus_core::eprintln_tr!(
+            "Globale Tastatur nicht verfügbar: {e}",
+            "Global keyboard not available: {e}"
+        ),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn start_global_keyboard(_args: &[String], _tx: &mpsc::Sender<Input>, _out: &mut Outputs) {
-    eprintln!("Die globale Tastatur gibt es bisher nur unter Linux.");
+    janus_core::eprintln_tr!(
+        "Die globale Tastatur gibt es bisher nur unter Linux.",
+        "The global keyboard is only available on Linux so far."
+    );
 }
 
 /// Fester Ablauf, um zu zeigen, was der Prototyp kann.
@@ -1668,43 +1886,145 @@ fn run_demo(
     use Step::*;
 
     let steps = [
-        (None, "Start: Fokus im Wine-Dialog"),
+        (
+            None,
+            janus_core::i18n::tr(
+                "Start: Fokus im Wine-Dialog",
+                "Start: focus in the Wine dialog",
+            ),
+        ),
         (Some(K(Tab)), "Tab"),
-        (Some(K(Space)), "Leertaste schaltet das Kontrollfeld um"),
-        (Some(C(ReadTitle)), "Fenstertitel lesen"),
-        (Some(C(NextObject)), "Objektnavigation: nächstes"),
-        (Some(C(BrailleScrollForward)), "Braille weiterblättern"),
-        (Some(C(ParentObject)), "Objektnavigation: Eltern"),
-        (Some(K(AltTab)), "Alt+Tab zur Linux-Anwendung"),
+        (
+            Some(K(Space)),
+            janus_core::i18n::tr(
+                "Leertaste schaltet das Kontrollfeld um",
+                "Space toggles the check box",
+            ),
+        ),
+        (
+            Some(C(ReadTitle)),
+            janus_core::i18n::tr("Fenstertitel lesen", "Read the window title"),
+        ),
+        (
+            Some(C(NextObject)),
+            janus_core::i18n::tr("Objektnavigation: nächstes", "Object navigation: next"),
+        ),
+        (
+            Some(C(BrailleScrollForward)),
+            janus_core::i18n::tr("Braille weiterblättern", "Scroll braille forward"),
+        ),
+        (
+            Some(C(ParentObject)),
+            janus_core::i18n::tr("Objektnavigation: Eltern", "Object navigation: parent"),
+        ),
+        (
+            Some(K(AltTab)),
+            janus_core::i18n::tr(
+                "Alt+Tab zur Linux-Anwendung",
+                "Alt+Tab to the Linux application",
+            ),
+        ),
         (Some(K(Tab)), "Tab"),
-        (Some(K(Space)), "Ordner aufklappen"),
-        (Some(K(SwitchTo(0))), "Zurück zur Wine-Anwendung"),
-        (Some(K(Tab)), "Tab auf Speichern"),
+        (
+            Some(K(Space)),
+            janus_core::i18n::tr("Ordner aufklappen", "Expand the folder"),
+        ),
+        (
+            Some(K(SwitchTo(0))),
+            janus_core::i18n::tr("Zurück zur Wine-Anwendung", "Back to the Wine application"),
+        ),
+        (
+            Some(K(Tab)),
+            janus_core::i18n::tr("Tab auf Speichern", "Tab to Save"),
+        ),
         (
             Some(C(Activate)),
-            "Navigator aktivieren = Speichern klicken",
+            janus_core::i18n::tr(
+                "Navigator aktivieren = Speichern klicken",
+                "Activate navigator = click Save",
+            ),
         ),
         (
             Some(K(SwitchTo(2))),
-            "Zu Firefox: Seite wird geladen, Lesemodus",
+            janus_core::i18n::tr(
+                "Zu Firefox: Seite wird geladen, Lesemodus",
+                "To Firefox: page loads, browse mode",
+            ),
         ),
-        (Some(T("down")), "Pfeil runter"),
-        (Some(T("k")), "K: nächster Link"),
-        (Some(T("k")), "K: nächster Link"),
-        (Some(T("enter")), "Eingabe öffnet den Link"),
-        (Some(T("l")), "L: nächste Liste"),
-        (Some(T("down")), "Pfeil runter"),
-        (Some(T("2")), "2: nächste Überschrift Ebene 2"),
-        (Some(T("shift+h")), "Umschalt+H: vorige Überschrift"),
-        (Some(T("e")), "E: nächstes Eingabefeld"),
-        (Some(T("enter")), "Eingabe: ins Feld, Fokusmodus"),
-        (Some(T("h")), "H geht jetzt an die Seite (Fokusmodus)"),
-        (Some(T("esc")), "Escape: zurück in den Lesemodus"),
-        (Some(T("b")), "B: nächster Schalter"),
-        (Some(T("space")), "Leertaste klickt"),
+        (
+            Some(T("down")),
+            janus_core::i18n::tr("Pfeil runter", "Down arrow"),
+        ),
+        (
+            Some(T("k")),
+            janus_core::i18n::tr("K: nächster Link", "K: next link"),
+        ),
+        (
+            Some(T("k")),
+            janus_core::i18n::tr("K: nächster Link", "K: next link"),
+        ),
+        (
+            Some(T("enter")),
+            janus_core::i18n::tr("Eingabe öffnet den Link", "Enter opens the link"),
+        ),
+        (
+            Some(T("l")),
+            janus_core::i18n::tr("L: nächste Liste", "L: next list"),
+        ),
+        (
+            Some(T("down")),
+            janus_core::i18n::tr("Pfeil runter", "Down arrow"),
+        ),
+        (
+            Some(T("2")),
+            janus_core::i18n::tr("2: nächste Überschrift Ebene 2", "2: next heading level 2"),
+        ),
+        (
+            Some(T("shift+h")),
+            janus_core::i18n::tr(
+                "Umschalt+H: vorige Überschrift",
+                "Shift+H: previous heading",
+            ),
+        ),
+        (
+            Some(T("e")),
+            janus_core::i18n::tr("E: nächstes Eingabefeld", "E: next edit field"),
+        ),
+        (
+            Some(T("enter")),
+            janus_core::i18n::tr(
+                "Eingabe: ins Feld, Fokusmodus",
+                "Enter: into the field, focus mode",
+            ),
+        ),
+        (
+            Some(T("h")),
+            janus_core::i18n::tr(
+                "H geht jetzt an die Seite (Fokusmodus)",
+                "H now goes to the page (focus mode)",
+            ),
+        ),
+        (
+            Some(T("esc")),
+            janus_core::i18n::tr(
+                "Escape: zurück in den Lesemodus",
+                "Escape: back to browse mode",
+            ),
+        ),
+        (
+            Some(T("b")),
+            janus_core::i18n::tr("B: nächster Schalter", "B: next button"),
+        ),
+        (
+            Some(T("space")),
+            janus_core::i18n::tr("Leertaste klickt", "Space clicks"),
+        ),
         (
             Some(T("janus+space")),
-            "Janus+Leertaste: Fokusmodus von Hand",
+            janus_core::i18n::tr(
+                "Janus+Leertaste: Fokusmodus von Hand",
+                "Janus+Space: focus mode by hand",
+            ),
         ),
     ];
 

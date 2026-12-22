@@ -125,11 +125,13 @@ impl BridgeServer {
             // jedes Fenster, also auch an Wine (siehe AT-SPI-Backend).
             Action::SetCaret(..) | Action::TypeText(_) => return Ok(()),
         };
-        let (conn, local) = split_wine_id(id).ok_or("keine Wine-ID")?;
+        let (conn, local) =
+            split_wine_id(id).ok_or(janus_core::i18n::tr("keine Wine-ID", "no Wine ID"))?;
         let mut conns = self.conns.lock().map_err(|_| "Sperre vergiftet")?;
-        let stream = conns
-            .get_mut(&conn)
-            .ok_or("Wine-Brücke nicht mehr verbunden")?;
+        let stream = conns.get_mut(&conn).ok_or(janus_core::i18n::tr(
+            "Wine-Brücke nicht mehr verbunden",
+            "Wine bridge no longer connected",
+        ))?;
         writeln!(stream, "{}", make(local.to_string()).encode())?;
         // Listeneintrag (h123.4): die Brücke wählt ihn aus und gibt der Liste
         // den Fokus; "aktivieren" heißt dann wie bei Linux-Programmen
@@ -335,16 +337,30 @@ impl BridgeLauncher {
             .env("WINEPREFIX", &prefix)
             .env("JANUS_BRIDGE", self.info.line())
             .env("WINEDEBUG", "-all")
+            .env(
+                "JANUS_LANGUAGE",
+                if janus_core::i18n::language() == janus_core::i18n::Lang::De {
+                    "de"
+                } else {
+                    "en"
+                },
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr)
             .spawn()
         {
             Ok(child) => {
-                eprintln!("Wine-Brücke gestartet für {prefix}");
+                janus_core::eprintln_tr!(
+                    "Wine-Brücke gestartet für {prefix}",
+                    "Wine bridge started for {prefix}"
+                );
                 self.running.insert(prefix, child);
             }
-            Err(e) => eprintln!("Wine-Brücke konnte nicht starten ({wine}): {e}"),
+            Err(e) => janus_core::eprintln_tr!(
+                "Wine-Brücke konnte nicht starten ({wine}): {e}",
+                "Wine bridge could not start ({wine}): {e}"
+            ),
         }
         false
     }

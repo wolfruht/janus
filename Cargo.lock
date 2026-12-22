@@ -4,7 +4,7 @@ version = 3
 
 [[package]]
 name = "janus"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-braille",
  "janus-core",
@@ -16,7 +16,7 @@ dependencies = [
 
 [[package]]
 name = "janus-braille"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]
@@ -30,11 +30,25 @@ dependencies = [
 
 [[package]]
 name = "janus-core"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
+
+[[package]]
+name = "janus-demo"
+version = "1.0.0-beta.21"
+dependencies = [
+ "janus-core",
+]
+
+[[package]]
+name = "janus-demo-extension"
+version = "1.0.0"
+dependencies = [
+ "janus-extension",
+]
 
 [[package]]
 name = "janus-ext"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
  "janus-extension",
@@ -42,21 +56,21 @@ dependencies = [
 
 [[package]]
 name = "janus-extension"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]
 
 [[package]]
 name = "janus-linux"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]
 
 [[package]]
 name = "janus-settings"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
  "janus-sound",
@@ -65,28 +79,28 @@ dependencies = [
 
 [[package]]
 name = "janus-sound"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]
 
 [[package]]
 name = "janus-speech"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]
 
 [[package]]
 name = "janus-windows"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]
 
 [[package]]
 name = "janus-wine-bridge"
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 dependencies = [
  "janus-core",
 ]

@@ -33,7 +33,11 @@ pub fn bars(r: Rect, width: i32) -> [(i32, i32, u32, u32); 4] {
 impl FocusFrame {
     pub fn new() -> Result<Self, Error> {
         if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") {
-            return Err("Fokusrahmen gibt es unter Wayland noch nicht".into());
+            return Err(janus_core::i18n::tr(
+                "Fokusrahmen gibt es unter Wayland noch nicht",
+                "The focus frame is not available under Wayland yet",
+            )
+            .into());
         }
         let mut x = X11::connect().map_err(|e| e.to_string())?;
         let color = 0xFF8000;

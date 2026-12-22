@@ -14,7 +14,7 @@ Die Idee verbindet zwei Projekte:
 
 Dazu kommt **BRLTTY/BrlAPI** für Braillezeilen auf beiden Plattformen.
 
-> **Stand: 1.0.0-beta.13.** Janus startet **ohne Optionen** und richtet sich
+> **Stand: 1.0.0-beta.21.** Janus startet **ohne Optionen** und richtet sich
 > selbst ein. Es laufen: das **Auslesen echter Linux-Programme über AT-SPI**,
 > eine **globale Tastatur** mit Janus-Taste, der **Lese- und Fokusmodus für
 > Webseiten**, **Klangthemen**, die **Spracheingabe** (Sprachbefehle und Diktieren mit
@@ -38,6 +38,7 @@ janus/
 │   ├── janus-settings/ Einstellungsfenster (GTK 3, zur Laufzeit geladen)
 │   ├── janus-extension/ Hilfspaket für Erweiterungen
 │   ├── janus-ext/      Erweiterungen anlegen, bauen, ausprobieren, installieren
+│   ├── janus-demo/     Vorführungen: Mikrofon und Janus aufnehmen, virtuelles Mikrofon
 │   └── janus/          das Programm (Aufnahme und Erkennung, Fernsteuerung,
 │                       Erweiterungen starten),
 │                       mit Simulation zum Ausprobieren
@@ -49,10 +50,11 @@ janus/
 ├── bridge/
 │   └── janus-wine-bridge/  Wine-Brücke: Windows-Programm, läuft in Wine
 ├── extensions/clock/   Beispiel-Erweiterung „Uhr“
+├── extensions/demo/    Erweiterung „Vorführung“ (Tasten für janus-demo)
 ├── sounds/standard/    das mitgelieferte Klangthema
 ├── system/             Startskripte für den Anmeldebildschirm (LightDM)
 └── scripts/            install.sh, update.sh, uninstall.sh, login-screen.sh,
-                        install-voice.sh, install-wine-bridge.sh,
+                        install-voice.sh, install-wine-bridge.sh, build-bridge-packages.sh,
                         console-autostart.sh, publish.sh, stage-source.sh, Tests
 ```
 
@@ -82,39 +84,46 @@ steht in `CONTRIBUTING.md`; Fehler meldet man über „Issues“.
 
 ### Eine Version veröffentlichen (für den Betreuer)
 
-`scripts/publish.sh` erledigt alles in einem Rutsch: speichern (git
-commit), hochladen (git push), Versionsmarke setzen und hochladen und warten,
-bis GitHub das Release gebaut hat. Ob daraus eine **Vorabversion** oder eine
-**fertige Version** wird, steht in der Versionsnummer: alles mit Bindestrich
-(`1.0.0-beta.14`, `1.0.0-rc.1`) ist eine Vorabversion, `1.0.0` oder `1.2.3`
-eine fertige Version.
+`scripts/publish.sh` veröffentlicht eine Version auf GitHub; es braucht nur
+den Pfad zur Zip-Datei mit dem Quellcode:
 
 ```sh
-cd ~/rust-screenreader/janus            # dein Projektordner
-./scripts/publish.sh                    # die Version aus Cargo.toml veröffentlichen
-./scripts/publish.sh -v 1.0.0-beta.14   # nächste Beta: Version setzen, dann veröffentlichen
-./scripts/publish.sh -v 1.0.0-rc.1      # Veröffentlichungskandidat
-./scripts/publish.sh -v 1.0.0           # fertige Version
-./scripts/publish.sh ~/Downloads/janus.zip   # den Inhalt einer Zip-Datei veröffentlichen
-./scripts/publish.sh -n                 # Trockenlauf: nur zeigen, was passieren würde
+./scripts/publish.sh ~/Downloads/janus.zip
 ```
 
-`-v` ändert die Version in `Cargo.toml`, `Cargo.lock` und die Dateinamen in
-beiden READMEs. Mit einer Zip-Datei ersetzt das Skript die Projektdateien
-durch deren Inhalt (der Bauordner `target` bleibt) – so lassen sich auch
-ältere Versionen der Reihe nach veröffentlichen. Bevor etwas geändert wird,
-fragt das Skript bei GitHub nach: Eine schon veröffentlichte Version wird
-abgelehnt, bei einer, die nicht neuer als die neueste ist, fragt es nach. Es
-hält auch an, wenn für git keine E-Mail-Adresse eingetragen ist, denn sie
-steht bei jedem Commit.
+Alles Weitere erledigt das Skript, soweit nötig:
 
-Weitere Optionen: `-y` fragt nichts, `-f` / `--erzwingen` überschreibt den
-Stand bei GitHub (etwa die README, die GitHub beim Anlegen des Repositorys
-erzeugt hat), `-W` wartet nicht auf GitHub, `-l de|en` wählt die Sprache.
-Gebraucht werden `git` und zum Warten `gh` (`sudo apt install git gh`,
-`gh auth login`). Während GitHub baut, meldet sich das Skript jede Minute;
-am Ende sagt es die Adresse des Releases oder zeigt die letzten Zeilen des
-Fehlers.
+1. fehlende Programme installieren (`git`, `gh`, `unzip`; fragt nach deinem
+   Passwort),
+2. bei GitHub anmelden: Es zeigt einen Code aus acht Zeichen, den du im
+   Browser auf github.com/login/device eingibst und bestätigst,
+3. Name und E-Mail für git einrichten – mit Enter nimmst du die geschützte
+   Adresse von GitHub (…@users.noreply.github.com), damit keine echte
+   Adresse öffentlich wird,
+4. das Repository finden (aus der `Cargo.toml` der Zip-Datei, sonst das
+   zuletzt benutzte, sonst `dein-name/janus`) und anlegen, falls es noch
+   keins gibt,
+5. bei GitHub nachsehen, welche Versionen es schon gibt: Eine schon
+   veröffentlichte Version wird abgelehnt, bei einer älteren wird gefragt,
+6. „Jetzt veröffentlichen?“ fragen, den Inhalt der Zip-Datei als neuen
+   Commit „Janus <Version>“ hochladen und die Versionsmarke setzen,
+7. warten, bis GitHub `.run`, `.deb`, `.rpm`, Zip und `SHA256SUMS` gebaut
+   hat – jede Minute eine Meldung, am Ende die Adresse des Releases oder die
+   letzten Zeilen des Fehlers.
+
+Ob daraus eine **Vorabversion** oder eine **fertige Version** wird, steht in
+der Versionsnummer: alles mit Bindestrich (`1.0.0-beta.21`, `1.0.0-rc.1`)
+ist eine Vorabversion, `1.0.0` oder `1.2.3` eine fertige Version. Ältere
+Versionen lassen sich der Reihe nach veröffentlichen (erst die Zip von Beta
+11, dann 12, …).
+
+Das Skript arbeitet in einer eigenen Kopie des Repositorys unter
+`~/.local/share/janus/publish`; dein Projektordner bleibt unberührt.
+Optionen: `-v 1.0.0` setzt vorher eine andere Version (`Cargo.toml`,
+`Cargo.lock`, Dateinamen in den READMEs), `-r besitzer/name` ein anderes
+Repository, `-n` Trockenlauf, `-y` keine Rückfragen, `-W` nicht warten,
+`-l de|en` Sprache. Das Skript lässt sich von überall starten, auch als
+`bash ~/Downloads/publish.sh …`.
 
 ## Optionen beim Start (kurz und lang)
 
@@ -137,6 +146,8 @@ Option kurz (ein Strich, ein Buchstabe) und lang:
 | -r   | --role-sounds MODUS          | ersetzen, zusaetzlich, aus                 |
 | -q   | --no-sounds              | ohne Töne                                  |
 | -K   | --sound-themes                | Klangthemen auflisten                      |
+|      | --sound-test (--klangtest)    | mit jedem Abspielprogramm einen Ton spielen |
+|      | --player NAME                 | Abspielprogramm: automatisch, aplay, pw-play, paplay |
 | -c   | --console                    | Sprache nur auf der Konsole                |
 | -g   | --login-screen          | Betrieb im Anmeldebildschirm               |
 | -p   | --while-pid PID                | beenden, wenn dieser Prozess endet         |
@@ -161,7 +172,7 @@ Auch die Skripte haben Kurzformen: `install.sh -y -n -s -u`,
 Die einfachste Art: eine einzige Datei, die auf jeder Distribution läuft.
 
 ```sh
-sh janus-1.0.0-beta.13-linux-x86_64.run
+sh janus-1.0.0-beta.21-linux-x86_64.run
 ```
 
 Als normaler Benutzer starten, nicht mit sudo; der Installer fragt selbst nach
@@ -194,8 +205,8 @@ mit `JANUS_PAKETVERWALTUNG=pacman sh janus-….run` vorgeben.
 Entfernen: `/usr/local/share/janus/scripts/uninstall.sh` (siehe
 „Entfernen“ weiter unten).
 Eine neue Fassung installiert man einfach mit der neuen .run-Datei. Ist Janus
-schon installiert, fragt der Installer nach der Sprache „Janus von 1.0.0-beta.12
-auf 1.0.0-beta.13 aktualisieren?“. Bei derselben oder einer älteren Fassung
+schon installiert, fragt der Installer nach der Sprache „Janus von 1.0.0-beta.20
+auf 1.0.0-beta.21 aktualisieren?“. Bei derselben oder einer älteren Fassung
 warnt er und fragt mit „nein“ als Vorgabe.
 
 Die .run-Datei selbst bauen (im Projektordner):
@@ -214,9 +225,9 @@ Neben der .run-Datei gibt es Janus als Paket. Die Pakete installieren nach
 `/usr` (die .run-Datei und `install.sh` nach `/usr/local`):
 
 ```bash
-sudo apt install ./janus_1.0.0~beta.13_amd64.deb      # Debian, Ubuntu, Mint
-sudo dnf install ./janus-1.0.0~beta.13-1.x86_64.rpm   # Fedora, RHEL, Alma, Rocky
-sudo zypper install ./janus-1.0.0~beta.13-1.x86_64.rpm  # openSUSE
+sudo apt install ./janus_1.0.0~beta.21_amd64.deb      # Debian, Ubuntu, Mint
+sudo dnf install ./janus-1.0.0~beta.21-1.x86_64.rpm   # Fedora, RHEL, Alma, Rocky
+sudo zypper install ./janus-1.0.0~beta.21-1.x86_64.rpm  # openSUSE
 ```
 
 Die Paketverwaltung holt Speech Dispatcher, AT-SPI und GTK 3 von selbst und
@@ -225,7 +236,7 @@ gleich in die Gruppen `input` (globale Tastatur) und `brlapi` (Braille);
 danach einmal ab- und wieder anmelden. Die Regel für `/dev/uinput` und das
 Laden des Moduls bringt das Paket mit. Entfernen: `sudo apt remove janus`
 bzw. `sudo dnf remove janus`. Die Versionsnummer schreibt sich dort
-`1.0.0~beta.13`; die Tilde sorgt dafür, dass eine Beta vor 1.0.0 einsortiert
+`1.0.0~beta.21`; die Tilde sorgt dafür, dass eine Beta vor 1.0.0 einsortiert
 wird.
 
 Selbst bauen:
@@ -335,7 +346,7 @@ Terminal `janus --update`). Der Updater
    einfach die neue `janus_…_amd64.deb` herunterladen – und in den Releases
    des **GitHub-Repositorys** `wolfruht/janus` (Betas eingeschlossen; ein
    anderes lässt sich im Register Allgemein eintragen),
-3. fragt „Janus von 1.0.0-beta.12 auf 1.0.0-beta.13 aktualisieren?“,
+3. fragt „Janus von 1.0.0-beta.20 auf 1.0.0-beta.21 aktualisieren?“,
 4. lädt bei GitHub herunter und prüft die Prüfsumme (`SHA256SUMS` im
    Release; stimmt sie nicht, wird nichts installiert),
 5. installiert mit `apt` (bzw. `dnf`, `zypper` oder dem .run-Installer) –
@@ -344,7 +355,7 @@ Terminal `janus --update`). Der Updater
 
 `janus --update --check` schaut nur nach, `--yes` fragt nichts. Beim Start
 sieht Janus nach ein paar Sekunden selbst nach und sagt zum Beispiel
-„Janus 1.0.0-beta.13 liegt im Ordner Downloads. Aktualisieren: Startmenü,
+„Janus 1.0.0-beta.21 liegt im Ordner Downloads. Aktualisieren: Startmenü,
 Janus aktualisieren.“ Abschalten im Register Allgemein („Beim Start nach
 neuen _Versionen sehen“) oder in `settings.ini`:
 
@@ -630,10 +641,20 @@ gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled false
 gsettings set org.cinnamon.desktop.a11y.applications screen-reader-enabled false
 ```
 
-### Chromium
+### Chromium, Chrome, Edge und Electron-Programme
 
-Chromium schaltet seine Barrierefreiheit unter Linux nicht immer von selbst
-ein. Dann mit `chromium --force-renderer-accessibility` starten.
+Seit 1.0.0-beta.14 liest Janus Chromium-basierte Programme **ohne**
+`--force-renderer-accessibility`: Chromium, Google Chrome, Microsoft Edge,
+Brave, Vivaldi, Opera und Electron-Programme wie VS Code, Discord oder
+Signal. Chromium baut den Barrierefreiheitsbaum der Webinhalte erst, wenn
+ein Screenreader danach fragt; Janus fragt einmal je Programm, sobald er es
+sieht (mit denselben Aufrufen wie Orca). Beim ersten Mal dauert es dadurch
+einen kleinen Moment.
+
+Nur wenn ein Chromium-Programm trotzdem keine Webinhalte zeigt (etwa mit
+`--disable-renderer-accessibility` im Startbefehl), es einmal mit
+`--force-renderer-accessibility` starten und uns sagen, welches Programm es
+war.
 
 ### Fehlersuche: Protokoll
 
@@ -668,6 +689,13 @@ echo uinput | sudo tee /etc/modules-load.d/janus-uinput.conf
 sudo udevadm control --reload-rules
 ```
 
+**Tastaturen kommen und gehen:** Abgesteckte, schlafende oder nach dem
+Ruhezustand neu angemeldete Tastaturen (auch Bluetooth und virtuelle
+Tastaturen anderer Programme) nimmt Janus von selbst wieder auf; neue
+Tastaturen findet er innerhalb von zwei Sekunden. „Tastatur getrennt“ sagt
+er nur, wenn mehrere Sekunden lang gar keine Tastatur mehr da ist, und
+„Tastatur wieder da“, sobald eine zurückkommt.
+
 **Sicherheitsnetz:** Janus fängt die Tastatur nur ab, wenn die virtuelle
 Tastatur funktioniert. Schlägt das Weiterreichen fehl, gibt Janus die
 Tastatur sofort frei. Endet Janus, gibt der Kernel sie automatisch frei.
@@ -689,7 +717,8 @@ drücken schaltet wie gewohnt die Großschreibung bzw. Einfügen um.
 | Janus + Pfeil runter     | erstes Kindobjekt                         |
 | Janus + Rücktaste        | Navigator zum Fokus                       |
 | Janus + Eingabe          | Navigatorobjekt aktivieren                |
-| Janus + Leertaste        | Lesemodus Bereich für Bereich, nochmal: nächstgrößerer Bereich, zuletzt Fokusmodus; auf Webseiten Lesemodus ↔ Fokusmodus |
+| Janus + Leertaste        | Lesemodus → Fokusmodus; aus dem Fokusmodus Bereich für Bereich bis zum ganzen Dokument und Fenster, dann Fokusmodus |
+| Janus + Umschalt + Leertaste | zurück zum nächstkleineren Bereich |
 | Janus + Strg + Leertaste | Lesemodus sofort fürs ganze Dokument bzw. Fenster, alles vorlesen |
 | Janus + B                | Lesemodus beim Öffnen an/aus (wird gespeichert); B wie „Beim Öffnen“ / „Browse“ |
 | Janus + F1               | kontextbezogene Hilfe: was kann ich hier tun? |
@@ -778,17 +807,35 @@ sie das (über `wine_get_version`) und rät, Janus unter Linux zu starten.
 
 ### Wine-Brücke nachinstallieren und einstellen
 
-Die .deb- und .rpm-Pakete kommen ohne Wine-Brücke, wenn sie sich beim Bauen
-nicht mitbauen ließ (dafür braucht es mingw). **Suchen muss man dafür
-nichts:** Öffnest du das erste Windows-Programm, sagt Janus „Windows-Programm
-erkannt. Die Wine-Brücke fehlt noch …“ und öffnet eine kurze Frage:
+Seit 1.0.0-beta.21 hat die Wine-Brücke ein **eigenes Paket**: Jedes
+GitHub-Release enthält `janus-wine-bridge_<Version>_amd64.deb`,
+`janus-wine-bridge-<Version>-1.x86_64.rpm` und die blanke
+`janus-wine-bridge-<Version>.exe`. Das Paket legt nur
+`/usr/lib/janus/janus-wine-bridge.exe` ab und braucht das Paket `janus`:
+
+```bash
+sudo apt install ./janus-wine-bridge_1.0.0~beta.21_amd64.deb   # Debian, Ubuntu, Mint
+sudo dnf install ./janus-wine-bridge-1.0.0~beta.21-1.x86_64.rpm # Fedora
+```
+
+(GitHub macht aus der Tilde in den Dateinamen einen Punkt.) Die Pakete selbst
+bauen: `./scripts/build-bridge-packages.sh` (braucht mingw und das
+Rust-Ziel `x86_64-pc-windows-gnu`; `-e datei.exe` nimmt eine fertige Brücke;
+`build-packages.sh -m` baut sie zusammen mit Janus).
+
+**Suchen muss man dafür nichts:** Öffnest du das erste Windows-Programm ohne
+Brücke, sagt Janus „Windows-Programm erkannt. Die Wine-Brücke fehlt noch …“
+und öffnet eine kurze Frage:
 
 * **Jetzt installieren** (Alt+J, auch Eingabetaste): Ein Terminal öffnet
-  sich, holt die nötigen Pakete (mingw, rustup) und baut die Brücke; das
-  dauert einige Minuten und fragt nach deinem Passwort. Danach wechselst du
-  einfach wieder ins Windows-Programm, Janus startet die Brücke von selbst.
+  sich und holt die fertige Brücke passend zu deiner Janus-Version – aus dem
+  Download-Ordner (`janus-wine-bridge…`.deb/.rpm/.exe) oder aus dem
+  GitHub-Release, mit Prüfsumme. Nur wenn es keine gibt, baut es die Brücke
+  aus dem Quellcode (holt dafür mingw und rustup, dauert einige Minuten).
+  Dabei fragt es nach deinem Passwort. Danach wechselst du einfach wieder
+  ins Windows-Programm, Janus startet die Brücke von selbst.
 * **Später** (Alt+S): Janus fragt beim nächsten Start von Janus wieder.
-* **Nicht mehr fragen** (Alt+N): abschalten; wieder einschalten im Register
+* **Nicht mehr fragen** (Alt+W): abschalten; wieder einschalten im Register
   **Wine** mit „Installation anbieten, wenn die Brück_e fehlt“.
 
 Den Quellcode der Brücke bringt das Paket mit (`/usr/share/janus/source`,
@@ -800,10 +847,11 @@ Benutzer:
 /usr/share/janus/scripts/install-wine-bridge.sh
 ```
 
-Das Skript (deutsch und englisch) nimmt auch einen Projektordner, die
-`janus.zip` mit dem Quellcode oder gleich eine fertige
-`janus-wine-bridge.exe`, etwa aus dem GitHub-Release. Fehlen rustup oder
-mingw, bietet es an, sie zu installieren; ohne Angabe nimmt es den
+Ohne Angabe holt das Skript (deutsch und englisch) zuerst die fertige
+Brücke wie oben beschrieben; `-b`/`--bauen` baut gleich. Es nimmt auch
+einen Projektordner, die `janus.zip` mit dem Quellcode, eine fertige
+`janus-wine-bridge.exe` oder das Paket als `.deb`/`.rpm`. Fehlen zum Bauen
+rustup oder mingw, bietet es an, sie zu installieren; es nimmt den
 mitgelieferten Quellcode und fragt nur, wenn es gar keinen findet. Die Brücke kommt neben die
 vorhandene Janus-Installation (`/usr/lib/janus` beim Paket,
 `/usr/local/lib/janus` bei der .run-Datei). Janus muss danach nicht neu
@@ -845,7 +893,7 @@ Janus liest es also selbst vor. Register:
 | Sprache    | Modul, Sprache, Stimme, Tempo, Tonhöhe, Lautstärke, Satzzeichen  |
 | Braille    | Zeile verwenden, Textcursor zeigen, Beschriftung vor Feldern     |
 | Tastatur   | Janus-Taste, eigenes Alt+Tab, Tastaturecho (Zeichen/Wörter)      |
-| Klang      | Klangthema, Rollentöne                                           |
+| Klang      | Klangthema, Rollentöne, Abspielprogramm (aplay, pw-play, paplay) |
 | Allgemein  | Fenstertitel ansagen, Lesemodus beim Öffnen, Fokus folgt dem Lesecursor, nach neuen Versionen sehen, GitHub-Repository, Jetzt aktualisieren, Sprache von Janus |
 | Wine       | Wine-Brücke an/aus, Wine-Programm, eigene Brücken-Datei, Protokoll, Installation anbieten, Installieren |
 | Sehen      | Fokusrahmen, Rahmenfarbe und -breite, Großschrift-Fenster, Schriftgröße, Farben |
@@ -948,22 +996,28 @@ und als Audio.
 
 ### Bereichsweiser Lesemodus
 
-**Janus + Leertaste** baut außerhalb von Webseiten den Lesemodus nur für
-den Bereich um den Fokus auf, nicht für das ganze Fenster: zum Beispiel nur die Symbolleiste,
-die Liste, die Tabelle, das Menü oder den Dialog, in dem du gerade bist.
-Janus sagt ihn an („Bereich: Format, Symbolleiste“).
+**Janus + Leertaste** wirkt überall gleich – in Programmen, in Thunderbird,
+in E-Mails und auf Webseiten:
 
+* Im **Lesemodus eines ganzen Dokuments** (etwa einer Webseite) schaltet es
+  wie gewohnt in den **Fokusmodus**.
+* Aus dem **Fokusmodus** (oder wo es noch keinen Lesemodus gibt) baut es den
+  Lesemodus nur für den **kleinsten Bereich** um den Fokus auf: zum Beispiel
+  nur die Symbolleiste, die Liste, die Tabelle, das Menü oder den Dialog, in
+  dem du gerade bist. Janus sagt ihn an („Bereich: Format, Symbolleiste“).
+* **Noch einmal Janus + Leertaste** nimmt den nächstgrößeren Bereich – über
+  das **ganze Dokument** (etwa die ganze E-Mail) bis zum **ganzen Fenster**.
+  Der nächste Druck danach schaltet zurück in den Fokusmodus
+  („Fokusmodus“), und alles beginnt wieder von vorn.
+* **Janus + Umschalt + Leertaste** geht zurück zum nächstkleineren Bereich;
+  beim kleinsten hörst du „Kleinster Bereich“.
 * Pfeil auf/ab, Strg+Pos1/Ende und die Schnellnavigation (B, E, K …)
   bleiben im Bereich; am Rand hörst du „Anfang des Bereichs“ bzw.
   „Ende des Bereichs“.
-* **Noch einmal Janus + Leertaste** nimmt den nächstgrößeren Bereich, bis
-  zum ganzen Fenster. Der nächste Druck danach schaltet zurück in den
-  Fokusmodus („Fokusmodus“), und alles beginnt wieder von vorn.
 * Der Bereich bleibt, solange der Fokus darin ist.
 * Wer nicht durchschalten will: **Janus + Strg + Leertaste** nimmt sofort
-  das ganze Dokument bzw. Fenster.
-* Auf Webseiten schaltet Janus + Leertaste wie gewohnt zwischen Lese- und
-  Fokusmodus.
+  das ganze Dokument bzw. Fenster; **Escape** im Fokusmodus führt zurück in
+  den Lesemodus des ganzen Dokuments.
 
 Unbenannte Kästen, die Programme nur fürs Layout benutzen, zählen nicht als
 Bereich.
@@ -1126,8 +1180,18 @@ Janus liest vor, was es geschrieben hat.
   und Satzzeichen selbst, braucht mehr Rechenleistung (etwa 500 MB) und
   einen Moment länger.
 
-**Einrichten:** Einstellungsfenster (Janus+J), Register *Spracheingabe*,
-Knopf *Vosk oder Whisper installieren …*, oder im Terminal:
+**Einrichten aus Janus heraus:** einfach **Janus+V** drücken. Ist noch keine
+Erkennung eingerichtet, sagt Janus das und öffnet das Fenster
+**„Spracheingabe einrichten“**. Es fragt: **Whisper einrichten** (Alt+W),
+**Vosk einrichten** (Alt+V), **Beides** (Alt+B) oder **Abbrechen** (Alt+C);
+das Kästchen **Größere, genauere Modelle** (Alt+L) nimmt die großen
+Modelle. Janus stellt die gewählte Erkennung gleich ein und öffnet ein
+Terminal, das alles herunterlädt (und nach deinem Passwort fragt, falls
+Pakete fehlen). Danach einfach wieder Janus+V – Janus muss nicht neu
+starten. Dasselbe Fenster öffnet sich aus den Einstellungen (Janus+J,
+Register *Spracheingabe*, Knopf *Spracheingabe einrichten*, Alt+I), über den
+Startmenü-Eintrag **„Janus Spracheingabe einrichten“** oder mit
+`janus-settings --setup-voice`. Von Hand im Terminal:
 
 ```bash
 /usr/share/janus/scripts/install-voice.sh          # fragt: Vosk, Whisper oder beides
@@ -1253,6 +1317,11 @@ braucht es Rust (`cargo`); den Quellcode des Hilfspakets bringt Janus mit
 `janus-ext enable clock`: Janus+F11 sagt die Uhrzeit mit Sekunden,
 Janus+Umschalt+F11 die Kalenderwoche und den Tag im Jahr.
 
+**Erweiterung „Vorführung“:** liegt ebenfalls fertig bei (`extensions/demo`)
+und ist zuerst aus: `janus-ext enable demo`. Janus+F9 nimmt Mikrofon und
+Janus auf, Janus+Umschalt+F9 schaltet das virtuelle Mikrofon für Konferenzen
+(siehe „Vorführungen: Aufnahme und virtuelles Mikrofon“).
+
 **Selbst programmieren:** Eine Erweiterung besteht aus `extension.ini`
 (Name, Tasten, Rechte) und einem Rust-Programm mit dem Hilfspaket
 `janus-extension`:
@@ -1326,6 +1395,56 @@ und Rechte in `~/.config/janus/extensions.ini` (dort geht auch eine eigene
 Taste: `key.wetter = janus+u`). Das Protokoll (JSON-Zeilen, API 1) steht im
 Konzept zu Erweiterungen und Übersetzungen.
 
+### Vorführungen: Aufnahme und virtuelles Mikrofon
+
+Bei einer Vorführung, für eine Anleitung oder in einer Videokonferenz sollen
+andere oft **dich und Janus zusammen** hören. Das erledigt das
+Zusatzprogramm **janus-demo** (kommt mit Janus), auf zwei Arten, die auch
+gleichzeitig laufen können:
+
+* **Aufnahme in eine Datei:** Mikrofon und alles, was die Soundkarte ausgibt
+  (Sprachausgabe, Töne von Janus), landen zusammen in einer WAV-Datei,
+  normalerweise im Ordner `Musik/Janus-Aufnahmen`.
+* **Virtuelles Mikrofon für Konferenzen:** Zoom, Jitsi, Teams, Discord oder
+  der Browser sehen ein neues Mikrofon **„Janus-Vorfuehrung“**. Dort als
+  Mikrofon wählen, und die anderen hören dich und Janus.
+
+Nichts davon geht auf deine Lautsprecher, es gibt also kein Echo. Am
+einfachsten geht es mit der Erweiterung **„Vorführung“** (anfangs aus;
+einmal einschalten mit `janus-ext enable demo`, danach Janus neu starten):
+
+| Tasten                  | Funktion                                          |
+| ----------------------- | ------------------------------------------------- |
+| Janus + F9              | Aufnahme beginnen oder beenden (Mikrofon und Janus) |
+| Janus + Umschalt + F9   | virtuelles Mikrofon „Janus-Vorfuehrung“ an oder aus |
+| Janus + Strg + F9       | was gerade läuft                                  |
+
+Janus sagt das Ergebnis an, zum Beispiel „Aufnahme läuft (Mikrofon und
+Janus): janus-2026-12-15-203812.wav“. Alles geht auch im Terminal:
+
+```sh
+janus-demo aufnehmen                    # Aufnahme beginnen (mit Mikrofon)
+janus-demo aufnehmen --ohne-mikrofon    # nur Janus, ohne Mikrofon
+janus-demo aufnehmen ~/vorfuehrung.flac # eigener Dateiname, auch FLAC
+janus-demo aufnahme-beenden             # Aufnahme beenden
+janus-demo mikrofon-an                  # virtuelles Mikrofon an
+janus-demo mikrofon-aus                 # virtuelles Mikrofon aus
+janus-demo status                       # was gerade läuft
+janus-demo stopp                        # alles beenden
+```
+
+Die englischen Befehle gehen auch (`record`, `stop-recording`, `mic-on`,
+`mic-off`, `stop`). Gebraucht werden PipeWire oder PulseAudio und die
+Programme `pactl` und `parec` aus `pulseaudio-utils` (`sudo apt install
+pulseaudio-utils`). Gut zu wissen:
+
+* Der Ton der Soundkarte enthält **alles**, was gerade läuft – auch Musik
+  oder ein Video, das nebenher spielt.
+* Die Aufnahme enthält alles, was Janus vorliest. Die Datei kann nur du
+  lesen (Rechte 0600); Passwörter spricht Janus ohnehin nur als „Stern“.
+* Für das virtuelle Mikrofon ist ein Kopfhörer am besten, damit das
+  Mikrofon die Lautsprecher nicht noch einmal mit aufnimmt.
+
 ### Fernsteuerung aus dem Terminal, auch über SSH
 
 Ein laufendes Janus lässt sich aus jedem Terminal desselben Benutzers
@@ -1396,8 +1515,9 @@ Janus die ganze Seite in einen virtuellen Puffer und sagt an, wie viele
 | Tab                   | geht an die Seite, Janus folgt dem Fokus       |
 
 In Eingabefeldern schaltet Janus von selbst in den **Fokusmodus** (Klang
-"focus-mode"): Alle Tasten gehen dann an die Seite. **Escape** oder
-**Janus + Leertaste** führt zurück in den Lesemodus.
+"focus-mode"): Alle Tasten gehen dann an die Seite. **Escape** führt zurück
+in den Lesemodus der ganzen Seite; **Janus + Leertaste** liest von dort aus
+Bereich für Bereich (siehe „Bereichsweiser Lesemodus“).
 
 ### Klangthemen
 
@@ -1442,9 +1562,41 @@ Standard-Thema lässt sich neu erzeugen oder als Vorlage kopieren:
 cargo run -p janus-sound --example standard-theme -- ~/.local/share/janus/sound-themes/meinthema
 ```
 
-Abgespielt wird über `pw-play` (PipeWire, auf Mint 22 vorhanden), `paplay`
-oder `aplay` (nur WAV). Ein anderes Programm geht über die Umgebungsvariable
-`JANUS_PLAYER`.
+**Abspielprogramm.** Die Töne spielt eines von drei Programmen ab: `aplay`
+(ALSA, nur WAV), `pw-play` (PipeWire) oder `paplay` (PulseAudio). Die Pakete
+bringen sie mit (`alsa-utils`, `pipewire-bin`, `pulseaudio-utils`; von Hand:
+`sudo apt install alsa-utils pipewire-bin pulseaudio-utils`). Welches Janus
+nimmt, stellst du im Einstellungsfenster ein, Register **Klang**, Feld
+**Abspielprogramm** (Alt+M), oder in der Datei:
+
+```ini
+[Klang]
+abspielprogramm = automatisch   ; automatisch, aplay, pw-play, paplay
+```
+
+**Automatisch** nimmt aplay, sonst pw-play, sonst paplay. Geht das gewählte
+Programm nicht (fehlt, kein Zugriff auf die Soundkarte …), nimmt Janus von
+selbst das nächste, spielt den Ton damit noch einmal und bleibt dabei. Bei
+aplay rechnet Janus die Lautstärke des Themas selbst in den Ton ein. Der
+Knopf **Testen** im Einstellungsfenster spielt den Startton mit dem
+gewählten Programm.
+
+**Du hörst nichts?** `janus --sound-test` (oder `janus --klangtest`) spielt
+den Startton nacheinander mit jedem Programm und sagt, welche gehen und
+welches Janus nimmt:
+
+```
+Jedes Abspielprogramm spielt jetzt den Startton. Hör hin:
+  aplay: abgespielt
+  pw-play: abgespielt
+  paplay: nicht installiert
+Eingestellt: automatisch
+Janus nimmt: aplay
+```
+
+Findet Janus gar kein Programm, sagt er es beim Start an („Töne sind stumm:
+kein Abspielprogramm installiert“). Ein anderes Programm geht über die
+Umgebungsvariable `JANUS_PLAYER`.
 
 ---
 

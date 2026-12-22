@@ -40,6 +40,7 @@ EXERCISES_DESKTOP="$PREFIX/share/applications/janus-exercises.desktop"
 WINE_DESKTOP="$PREFIX/share/applications/janus-wine-bridge.desktop"
 EXT_DESKTOP="$PREFIX/share/applications/janus-extensions.desktop"
 UPD_DESKTOP="$PREFIX/share/applications/janus-update.desktop"
+VOICE_DESKTOP="$PREFIX/share/applications/janus-voice.desktop"
 AUTOSTART_FILE="$HOME/.config/autostart/janus.desktop"
 UDEV_RULE=/etc/udev/rules.d/99-janus-uinput.rules
 # Textkonsole: Leserechte auf /dev/vcsa* für den, der am Rechner sitzt.
@@ -232,7 +233,7 @@ if [ "$UNINSTALL" = 1 ]; then
     say "$(t "Janus wird entfernt." "Removing Janus.")"
     step "$(t "Programm und Klangthema entfernen" "Remove program and sound theme")"
     root rm -f "$BIN" "$DESKTOP_FILE" "$SETTINGS_BIN" "$SETTINGS_DESKTOP" "$EXERCISES_DESKTOP" "$WINE_DESKTOP" \
-        "$PREFIX/bin/janus-ext" "$EXT_DESKTOP" "$UPD_DESKTOP"
+        "$PREFIX/bin/janus-ext" "$PREFIX/bin/janus-demo" "$EXT_DESKTOP" "$UPD_DESKTOP" "$VOICE_DESKTOP"
     # frühere deutsche Dateinamen
     root rm -f "$PREFIX/bin/janus-einstellungen" "$PREFIX/share/applications/janus-einstellungen.desktop" \
         "$PREFIX/share/applications/janus-uebungen.desktop" "$PREFIX/share/applications/janus-wine-bruecke.desktop"
@@ -361,7 +362,7 @@ fi
 # ─────────────────────────── Bauen ───────────────────────────
 
 step "$(t "Janus bauen (das dauert beim ersten Mal ein bis zwei Minuten)" "Build Janus (takes one or two minutes the first time)")"
-(cd "$PROJECT" && run cargo build --release -p janus -p janus-settings -p janus-ext -p janus-clock)
+(cd "$PROJECT" && run cargo build --release -p janus -p janus-settings -p janus-ext -p janus-clock -p janus-demo -p janus-demo-extension)
 
 fi # Ende: nur beim Bauen aus dem Quellcode
 
@@ -440,6 +441,16 @@ if [ -x "$EXT_BIN_DIR/clock" ]; then
     root install -m 644 "$PROJECT/extensions/clock/extension.ini" "$PREFIX/share/janus/extensions/clock/extension.ini"
     root install -m 755 "$EXT_BIN_DIR/clock" "$PREFIX/share/janus/extensions/clock/clock"
 fi
+# Vorführung: Zusatzprogramm janus-demo und Erweiterung "demo" (aus;
+# einschalten mit janus-ext enable demo).
+if [ -x "$EXT_BIN_DIR/janus-demo" ]; then
+    root install -m 755 "$EXT_BIN_DIR/janus-demo" "$PREFIX/bin/janus-demo"
+fi
+if [ -x "$EXT_BIN_DIR/demo" ]; then
+    root mkdir -p "$PREFIX/share/janus/extensions/demo"
+    root install -m 644 "$PROJECT/extensions/demo/extension.ini" "$PREFIX/share/janus/extensions/demo/extension.ini"
+    root install -m 755 "$EXT_BIN_DIR/demo" "$PREFIX/share/janus/extensions/demo/demo"
+fi
 if [ -f "$PROJECT/crates/janus-extension/Cargo.toml" ]; then
     SRC_TMP="$(mktemp -d)"
     bash "$PROJECT/scripts/stage-source.sh" "$PROJECT" "$SRC_TMP/source"
@@ -496,6 +507,16 @@ Exec=janus --update --wait
 Terminal=true
 Categories=Accessibility;System;
 Keywords=Screenreader;Update;Aktualisieren;Aktualisierung;Version;'
+root_write "$VOICE_DESKTOP" '[Desktop Entry]
+Type=Application
+Name=Janus Spracheingabe einrichten
+Name[en]=Janus set up voice input
+Comment=Whisper oder Vosk für die Spracheingabe von Janus einrichten (Janus+V)
+Comment[en]=Set up Whisper or Vosk for the voice input of Janus (Janus+V)
+Exec=janus-settings --setup-voice
+Terminal=false
+Categories=Accessibility;Settings;
+Keywords=Screenreader;Spracheingabe;Whisper;Vosk;Diktieren;Voice;Dictation;'
 root_write "$EXT_DESKTOP" '[Desktop Entry]
 Type=Application
 Name=Janus Erweiterung erstellen

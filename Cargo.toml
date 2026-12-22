@@ -9,14 +9,16 @@ members = [
     "crates/janus-settings",
     "crates/janus-extension",
     "crates/janus-ext",
+    "crates/janus-demo",
     "extensions/clock",
+    "extensions/demo",
     "backends/janus-linux",
     "backends/janus-windows",
     "bridge/janus-wine-bridge",
 ]
 
 [workspace.package]
-version = "1.0.0-beta.13"
+version = "1.0.0-beta.21"
 edition = "2021"
 license = "GPL-3.0-or-later"
 authors = ["Wolfram"]
