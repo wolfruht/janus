@@ -143,6 +143,11 @@ gtk_api! {
     gtk_notebook_get_tab_label: fn(W, W) -> W;
     gtk_dialog_get_widget_for_response: fn(W, c_int) -> W;
     gtk_bin_get_child: fn(W) -> W;
+    gtk_widget_set_name: fn(W, *const c_char);
+    gtk_progress_bar_new: fn() -> W;
+    gtk_progress_bar_set_fraction: fn(W, f64);
+    gtk_progress_bar_set_text: fn(W, *const c_char);
+    gtk_progress_bar_set_show_text: fn(W, c_int);
 }
 
 const RESPONSE_OK: c_int = -5;
@@ -1770,6 +1775,14 @@ fn main() {
         large_print_window(gtk, size, &color(3, "#ffff00"), &color(4, "#000000"));
         return;
     }
+    if matches!(
+        args.get(1).map(String::as_str),
+        Some("--exercises" | "--uebungen")
+    ) {
+        janus_core::i18n::set_language(Settings::load().general.language.resolve());
+        exercise_window(gtk, args.iter().any(|a| a == "--self-test"));
+        return;
+    }
     if args.iter().any(|a| a == "--offer-bridge") {
         janus_core::i18n::set_language(Settings::load().general.language.resolve());
         // Für Tests: --answer install|later|never statt der Frage.
@@ -1942,6 +1955,227 @@ extern "C" fn large_print_tick(_data: *mut c_void) -> c_int {
             unsafe { (gtk.gtk_label_set_text)(*label, c(&text.join("\n")).as_ptr()) };
         }
         if f.closed {
+            // SAFETY: wir sind in der Hauptschleife.
+            unsafe { (gtk.gtk_main_quit)() };
+            return 0;
+        }
+        1
+    })
+}
+
+/// Eine Zeile von Janus für das Übungsfenster (siehe `ExerciseView::to_line`).
+#[derive(Debug, Default, Clone, PartialEq)]
+struct ExerciseLine {
+    step: usize,
+    total: usize,
+    keys: String,
+    instruction: String,
+    feedback: String,
+    ok: Option<bool>,
+}
+
+fn parse_exercise_line(line: &str) -> Option<ExerciseLine> {
+    let mut f = line.split('\t');
+    Some(ExerciseLine {
+        step: f.next()?.trim().parse().ok()?,
+        total: f.next()?.trim().parse().ok()?,
+        keys: f.next()?.to_string(),
+        instruction: f.next()?.to_string(),
+        feedback: f.next().unwrap_or("").to_string(),
+        ok: match f.next().unwrap_or("-").trim() {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        },
+    })
+}
+
+/// Die Texte des Übungsfensters: Überschrift, Fortschritt, Tasten,
+/// Anleitung, Rückmeldung.
+fn exercise_texts(l: &ExerciseLine) -> (String, f64, String, String, String) {
+    if l.step == 0 {
+        return (
+            janus_core::trf!(
+                "Geschafft – alle {} Übungen erledigt",
+                "Done – all {} exercises completed",
+                l.total
+            ),
+            1.0,
+            String::new(),
+            l.instruction.clone(),
+            l.feedback.clone(),
+        );
+    }
+    let done_before = l.step.saturating_sub(1);
+    (
+        janus_core::trf!("Übung {} von {}", "Exercise {} of {}", l.step, l.total),
+        done_before as f64 / l.total.max(1) as f64,
+        if l.keys.is_empty() {
+            String::new()
+        } else {
+            janus_core::trf!("Tasten: {}", "Keys: {}", l.keys)
+        },
+        l.instruction.clone(),
+        l.feedback.clone(),
+    )
+}
+
+#[derive(Default)]
+struct ExerciseFeed {
+    line: Option<ExerciseLine>,
+    changed: bool,
+    closed: bool,
+}
+
+type ExerciseState = (
+    &'static Gtk,
+    [W; 5],
+    std::sync::Arc<std::sync::Mutex<ExerciseFeed>>,
+    u32,
+);
+
+thread_local! {
+    static EXERCISE: RefCell<Option<ExerciseState>> = const { RefCell::new(None) };
+}
+
+static EXERCISE_TEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Übungsfenster (`janus-settings --exercises`): zeigt Trainern und Lehrern,
+/// welche Übung läuft, welche Tasten gesucht sind, die Anleitung und ob der
+/// letzte Versuch richtig war. Janus schreibt pro Schritt eine Zeile auf
+/// stdin. Das Fenster nimmt keinen Fokus, damit die Übung im Programm
+/// weiterläuft; nach dem Ende schließt es sich nach zwei Minuten.
+fn exercise_window(gtk: &'static Gtk, self_test: bool) {
+    let feed = std::sync::Arc::new(std::sync::Mutex::new(ExerciseFeed::default()));
+    let reader = feed.clone();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if let Some(l) = parse_exercise_line(&line) {
+                if let Ok(mut f) = reader.lock() {
+                    f.line = Some(l);
+                    f.changed = true;
+                }
+            }
+        }
+        if let Ok(mut f) = reader.lock() {
+            f.closed = true;
+        }
+    });
+    let css = "window { background-color: #1e1e1e; } \
+         label { color: #ffffff; padding: 8px 20px; } \
+         #head { font-size: 20pt; font-weight: bold; } \
+         #keys { font-size: 40pt; font-weight: bold; color: #ffd54f; } \
+         #instr { font-size: 22pt; } \
+         #feedback { font-size: 26pt; font-weight: bold; } \
+         #feedback-ok { font-size: 26pt; font-weight: bold; color: #81c784; } \
+         #feedback-bad { font-size: 26pt; font-weight: bold; color: #ef9a9a; } \
+         progressbar { padding: 4px 20px; min-height: 18px; color: #ffffff; } \
+         progressbar text { color: #ffffff; font-size: 14pt; } \
+         progressbar trough, progressbar progress { min-height: 18px; }";
+    // SAFETY: GTK läuft im Hauptthread; alle Zeiger stammen von GTK.
+    unsafe {
+        let win = (gtk.gtk_window_new)(0);
+        (gtk.gtk_window_set_title)(win, c(tr("Janus – Übungen", "Janus – exercises")).as_ptr());
+        (gtk.gtk_window_set_default_size)(win, 1000, 560);
+        (gtk.gtk_window_set_keep_above)(win, 1);
+        (gtk.gtk_window_set_accept_focus)(win, 0);
+        (gtk.gtk_window_set_focus_on_map)(win, 0);
+        let grid = (gtk.gtk_grid_new)();
+        (gtk.gtk_grid_set_row_spacing)(grid, 6);
+        let mk = |name: &str, text: &str| {
+            let l = (gtk.gtk_label_new)(c(text).as_ptr());
+            (gtk.gtk_widget_set_name)(l, c(name).as_ptr());
+            (gtk.gtk_label_set_line_wrap)(l, 1);
+            (gtk.gtk_label_set_xalign)(l, 0.0);
+            (gtk.gtk_widget_set_hexpand)(l, 1);
+            l
+        };
+        let head = mk("head", tr("Janus – Übungen", "Janus – exercises"));
+        let bar = (gtk.gtk_progress_bar_new)();
+        (gtk.gtk_progress_bar_set_show_text)(bar, 1);
+        let keys = mk("keys", "");
+        let instr = mk("instr", "");
+        let feedback = mk("feedback", "");
+        for (row, w) in [head, bar, keys, instr, feedback].into_iter().enumerate() {
+            (gtk.gtk_grid_attach)(grid, w, 0, row as c_int, 1, 1);
+        }
+        (gtk.gtk_container_add)(win, grid);
+        let provider = (gtk.gtk_css_provider_new)();
+        let css = c(css);
+        (gtk.gtk_css_provider_load_from_data)(provider, css.as_ptr(), -1, std::ptr::null_mut());
+        (gtk.gtk_style_context_add_provider_for_screen)(
+            (gtk.gdk_screen_get_default)(),
+            provider,
+            800,
+        );
+        (gtk.gtk_widget_show_all)(win);
+        EXERCISE
+            .with(|e| *e.borrow_mut() = Some((gtk, [head, bar, keys, instr, feedback], feed, 0)));
+        if self_test {
+            EXERCISE_TEST.store(true, std::sync::atomic::Ordering::Relaxed);
+            // Eine Beispielzeile anzeigen und gleich wieder schließen.
+            if let Some(l) = parse_exercise_line("3\t9\tJanus + P\tProbier es.\tRichtig.\t1") {
+                EXERCISE.with(|e| {
+                    if let Some((_, _, f, _)) = e.borrow().as_ref() {
+                        if let Ok(mut f) = f.lock() {
+                            f.line = Some(l);
+                            f.changed = true;
+                        }
+                    }
+                });
+            }
+            exercise_tick(std::ptr::null_mut());
+            while (gtk.gtk_events_pending)() != 0 {
+                (gtk.gtk_main_iteration_do)(0);
+            }
+            janus_core::println_tr!("Übungsfenster: in Ordnung.", "Exercise window: OK.");
+            return;
+        }
+        (gtk.g_timeout_add)(100, exercise_tick as *const c_void, std::ptr::null_mut());
+        (gtk.gtk_main)();
+    }
+}
+
+extern "C" fn exercise_tick(_data: *mut c_void) -> c_int {
+    EXERCISE.with(|e| {
+        let mut e = e.borrow_mut();
+        let Some((gtk, w, feed, done_ticks)) = e.as_mut() else {
+            return 0;
+        };
+        let Ok(mut f) = feed.lock() else { return 0 };
+        if f.changed {
+            f.changed = false;
+            *done_ticks = 0;
+            if let Some(l) = &f.line {
+                let (head, frac, keys, instr, fb) = exercise_texts(l);
+                let name = match l.ok {
+                    Some(true) => "feedback-ok",
+                    Some(false) => "feedback-bad",
+                    None => "feedback",
+                };
+                // SAFETY: die Widgets leben, solange die Hauptschleife läuft.
+                unsafe {
+                    (gtk.gtk_label_set_text)(w[0], c(&head).as_ptr());
+                    (gtk.gtk_progress_bar_set_fraction)(w[1], frac);
+                    (gtk.gtk_progress_bar_set_text)(
+                        w[1],
+                        c(&format!("{} %", (frac * 100.0).round() as i32)).as_ptr(),
+                    );
+                    (gtk.gtk_label_set_text)(w[2], c(&keys).as_ptr());
+                    (gtk.gtk_label_set_text)(w[3], c(&instr).as_ptr());
+                    (gtk.gtk_label_set_text)(w[4], c(&fb).as_ptr());
+                    (gtk.gtk_widget_set_name)(w[4], c(name).as_ptr());
+                }
+            }
+        }
+        // Nach dem Ende noch zwei Minuten stehen lassen.
+        if f.line.as_ref().is_some_and(|l| l.step == 0) {
+            *done_ticks += 1;
+        }
+        let test = EXERCISE_TEST.load(std::sync::atomic::Ordering::Relaxed);
+        if !test && (f.closed || *done_ticks > 1200) {
             // SAFETY: wir sind in der Hauptschleife.
             unsafe { (gtk.gtk_main_quit)() };
             return 0;

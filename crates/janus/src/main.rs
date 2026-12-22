@@ -38,6 +38,8 @@ struct Outputs {
     frame_failed: bool,
     /// Großschrift-Fenster: Kindprozess mit Größe und Farben.
     large_print: Option<LargePrint>,
+    /// Übungsfenster (`janus-settings --exercises`) für Trainer und Lehrer.
+    exercise: Option<ExerciseWindow>,
     /// Spracheingabe (Aufnahme und Erkennung im Hintergrund).
     #[cfg(unix)]
     voice: Option<voice::Voice>,
@@ -45,6 +47,19 @@ struct Outputs {
     voice_tx: Option<mpsc::Sender<Input>>,
     /// Laufende Erweiterungen (None mit --no-extensions).
     extensions: Option<extensions::Host>,
+}
+
+/// Das laufende Übungsfenster.
+struct ExerciseWindow {
+    child: std::process::Child,
+}
+
+impl Drop for ExerciseWindow {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// Das laufende Großschrift-Fenster (`janus-settings --grossschrift`).
@@ -122,6 +137,11 @@ impl Outputs {
             Effect::LargePrint { text, size, colors } => self.large_print(text, *size, *colors),
             Effect::LargePrintClose => {
                 self.large_print = None;
+                Ok(())
+            }
+            Effect::Exercise(view) => self.exercise_window(view),
+            Effect::ExerciseClose => {
+                self.exercise = None;
                 Ok(())
             }
             Effect::SaveSettings(s) => s.save().map(|_| ()).map_err(Into::into),
@@ -211,6 +231,42 @@ impl Outputs {
         _frame: Option<&janus_core::HighlightFrame>,
     ) -> Result<(), janus_core::platform::BoxError> {
         Ok(())
+    }
+
+    /// Übungsfenster zeigen bzw. auffrischen; startet es bei Bedarf.
+    fn exercise_window(
+        &mut self,
+        view: &janus_core::effect::ExerciseView,
+    ) -> Result<(), janus_core::platform::BoxError> {
+        use std::io::Write;
+        let alive = self
+            .exercise
+            .as_mut()
+            .is_some_and(|w| matches!(w.child.try_wait(), Ok(None)));
+        if !alive {
+            self.exercise = None;
+            let child = std::process::Command::new(helper_exe("janus-settings"))
+                .arg("--exercises")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| {
+                    janus_core::trf!(
+                        "Übungsfenster nicht gestartet ({e})",
+                        "Exercise window not started ({e})"
+                    )
+                })?;
+            self.exercise = Some(ExerciseWindow { child });
+        }
+        let w = self.exercise.as_mut().expect("eben gestartet");
+        let res = match w.child.stdin.as_mut() {
+            Some(pipe) => pipe.write_all(format!("{}\n", view.to_line()).as_bytes()),
+            None => Ok(()),
+        };
+        if res.is_err() {
+            self.exercise = None;
+        }
+        res.map_err(Into::into)
     }
 
     /// Text ins Großschrift-Fenster schreiben; startet es bei Bedarf neu,
@@ -1099,6 +1155,7 @@ fn main() {
         frame: None,
         frame_failed: false,
         large_print: None,
+        exercise: None,
         #[cfg(unix)]
         voice: None,
         voice_tx: Some(tx.clone()),

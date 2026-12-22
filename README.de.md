@@ -14,7 +14,7 @@ Die Idee verbindet zwei Projekte:
 
 Dazu kommt **BRLTTY/BrlAPI** für Braillezeilen auf beiden Plattformen.
 
-> **Stand: 1.0.0-beta.21.** Janus startet **ohne Optionen** und richtet sich
+> **Stand: 1.0.0-rc.1.** Janus startet **ohne Optionen** und richtet sich
 > selbst ein. Es laufen: das **Auslesen echter Linux-Programme über AT-SPI**,
 > eine **globale Tastatur** mit Janus-Taste, der **Lese- und Fokusmodus für
 > Webseiten**, **Klangthemen**, die **Spracheingabe** (Sprachbefehle und Diktieren mit
@@ -172,7 +172,7 @@ Auch die Skripte haben Kurzformen: `install.sh -y -n -s -u`,
 Die einfachste Art: eine einzige Datei, die auf jeder Distribution läuft.
 
 ```sh
-sh janus-1.0.0-beta.21-linux-x86_64.run
+sh janus-1.0.0-rc.1-linux-x86_64.run
 ```
 
 Als normaler Benutzer starten, nicht mit sudo; der Installer fragt selbst nach
@@ -205,8 +205,8 @@ mit `JANUS_PAKETVERWALTUNG=pacman sh janus-….run` vorgeben.
 Entfernen: `/usr/local/share/janus/scripts/uninstall.sh` (siehe
 „Entfernen“ weiter unten).
 Eine neue Fassung installiert man einfach mit der neuen .run-Datei. Ist Janus
-schon installiert, fragt der Installer nach der Sprache „Janus von 1.0.0-beta.20
-auf 1.0.0-beta.21 aktualisieren?“. Bei derselben oder einer älteren Fassung
+schon installiert, fragt der Installer nach der Sprache „Janus von 1.0.0-beta.21
+auf 1.0.0-rc.1 aktualisieren?“. Bei derselben oder einer älteren Fassung
 warnt er und fragt mit „nein“ als Vorgabe.
 
 Die .run-Datei selbst bauen (im Projektordner):
@@ -225,9 +225,9 @@ Neben der .run-Datei gibt es Janus als Paket. Die Pakete installieren nach
 `/usr` (die .run-Datei und `install.sh` nach `/usr/local`):
 
 ```bash
-sudo apt install ./janus_1.0.0~beta.21_amd64.deb      # Debian, Ubuntu, Mint
-sudo dnf install ./janus-1.0.0~beta.21-1.x86_64.rpm   # Fedora, RHEL, Alma, Rocky
-sudo zypper install ./janus-1.0.0~beta.21-1.x86_64.rpm  # openSUSE
+sudo apt install ./janus_1.0.0~rc.1_amd64.deb      # Debian, Ubuntu, Mint
+sudo dnf install ./janus-1.0.0~rc.1-1.x86_64.rpm   # Fedora, RHEL, Alma, Rocky
+sudo zypper install ./janus-1.0.0~rc.1-1.x86_64.rpm  # openSUSE
 ```
 
 Die Paketverwaltung holt Speech Dispatcher, AT-SPI und GTK 3 von selbst und
@@ -236,7 +236,7 @@ gleich in die Gruppen `input` (globale Tastatur) und `brlapi` (Braille);
 danach einmal ab- und wieder anmelden. Die Regel für `/dev/uinput` und das
 Laden des Moduls bringt das Paket mit. Entfernen: `sudo apt remove janus`
 bzw. `sudo dnf remove janus`. Die Versionsnummer schreibt sich dort
-`1.0.0~beta.21`; die Tilde sorgt dafür, dass eine Beta vor 1.0.0 einsortiert
+`1.0.0~rc.1`; die Tilde sorgt dafür, dass eine Vorabversion vor 1.0.0 einsortiert
 wird.
 
 Selbst bauen:
@@ -346,7 +346,7 @@ Terminal `janus --update`). Der Updater
    einfach die neue `janus_…_amd64.deb` herunterladen – und in den Releases
    des **GitHub-Repositorys** `wolfruht/janus` (Betas eingeschlossen; ein
    anderes lässt sich im Register Allgemein eintragen),
-3. fragt „Janus von 1.0.0-beta.20 auf 1.0.0-beta.21 aktualisieren?“,
+3. fragt „Janus von 1.0.0-beta.21 auf 1.0.0-rc.1 aktualisieren?“,
 4. lädt bei GitHub herunter und prüft die Prüfsumme (`SHA256SUMS` im
    Release; stimmt sie nicht, wird nichts installiert),
 5. installiert mit `apt` (bzw. `dnf`, `zypper` oder dem .run-Installer) –
@@ -355,7 +355,7 @@ Terminal `janus --update`). Der Updater
 
 `janus --update --check` schaut nur nach, `--yes` fragt nichts. Beim Start
 sieht Janus nach ein paar Sekunden selbst nach und sagt zum Beispiel
-„Janus 1.0.0-beta.21 liegt im Ordner Downloads. Aktualisieren: Startmenü,
+„Janus 1.0.0-rc.2 liegt im Ordner Downloads. Aktualisieren: Startmenü,
 Janus aktualisieren.“ Abschalten im Register Allgemein („Beim Start nach
 neuen _Versionen sehen“) oder in `settings.ini`:
 
@@ -814,8 +814,8 @@ GitHub-Release enthält `janus-wine-bridge_<Version>_amd64.deb`,
 `/usr/lib/janus/janus-wine-bridge.exe` ab und braucht das Paket `janus`:
 
 ```bash
-sudo apt install ./janus-wine-bridge_1.0.0~beta.21_amd64.deb   # Debian, Ubuntu, Mint
-sudo dnf install ./janus-wine-bridge-1.0.0~beta.21-1.x86_64.rpm # Fedora
+sudo apt install ./janus-wine-bridge_1.0.0~rc.1_amd64.deb   # Debian, Ubuntu, Mint
+sudo dnf install ./janus-wine-bridge-1.0.0~rc.1-1.x86_64.rpm # Fedora
 ```
 
 (GitHub macht aus der Tilde in den Dateinamen einen Punkt.) Die Pakete selbst
@@ -978,6 +978,16 @@ Drei Hilfen machen den Einstieg leichter:
   starten die Übungen in diesem Janus; sonst startet Janus und beginnt gleich
   mit den Übungen. Die Nachricht dafür läuft über einen Ordner, den nur der
   eigene Benutzer lesen kann, und kennt nur diesen einen Befehl.
+
+  **Übungsfenster für Trainer und Lehrer:** Während der Übungen zeigt ein
+  Fenster **„Janus – Übungen“** groß und kontrastreich, was gerade
+  passiert: „Übung 3 von 9“, einen Fortschrittsbalken, die gesuchten Tasten
+  („Tasten: Janus + Pfeil rechts“), die Anleitung, wie Janus sie vorliest,
+  und die Antwort auf den letzten Versuch – grün bei richtig, rot bei „Nicht
+  ganz, das war: …“. Es bleibt im Vordergrund, **nimmt aber nie den
+  Fokus**, damit der Lernende im Programm weiterarbeitet. Escape schließt es
+  zusammen mit den Übungen; nach der letzten Übung bleibt es zwei Minuten
+  stehen. Es zeigt nur die Übungen, nie, was getippt wird.
 * **Janus + K – Tastaturhilfe:** Solange sie an ist, sagt Janus zu jeder
   Taste, was sie tun würde, und führt nichts aus: „Janus plus T:
   Fenstertitel vorlesen“, im Lesemodus „H: nächste Überschrift“, sonst
@@ -1659,12 +1669,14 @@ Screenreader-Logik in normalen Rust-Tests prüfen, siehe
 
 ## Versionen
 
-Janus ist in der **Beta-Phase**. Die Versionsnummern folgen dem üblichen
+Janus ist in der **Phase der Freigabekandidaten** (seit 1.0.0-rc.1,
+höchstens bis rc.9, danach 1.0.0). Die Versionsnummern folgen dem üblichen
 Schema (Semantic Versioning):
 
-* `1.0.0-beta.1`, `1.0.0-beta.2` … – Betaversionen auf dem Weg zu 1.0:
+* `1.0.0-beta.1` … `1.0.0-beta.21` – Betaversionen auf dem Weg zu 1.0:
   alles Wichtige ist da, wird aber noch im Alltag erprobt.
-* `1.0.0-rc.1` … – Freigabekandidaten: nur noch Fehlerbehebungen.
+* `1.0.0-rc.1` … `1.0.0-rc.9` – Freigabekandidaten: auf der Zielgeraden zu
+  1.0, vor allem Fehlerbehebungen und Feinschliff.
 * `1.0.0` – erste stabile Fassung.
 
 `janus -V` zeigt die installierte Version; die .run-Datei trägt sie im Namen.

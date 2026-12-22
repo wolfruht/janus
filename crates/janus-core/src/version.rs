@@ -216,4 +216,13 @@ mod tests {
         assert!(from_file_name("janus-wine-bridge-1.0.0~beta.21-1.x86_64.rpm").is_none());
         assert!(from_file_name("janus-wine-bridge-1.0.0-beta.21.exe").is_none());
     }
+
+    #[test]
+    fn release_candidates_follow_the_betas() {
+        let b = Version::parse("1.0.0-beta.21").unwrap();
+        let r1 = Version::parse("1.0.0-rc.1").unwrap();
+        let r9 = Version::parse("1.0.0~rc.9").unwrap();
+        let f = Version::parse("1.0.0").unwrap();
+        assert!(b < r1 && r1 < r9 && r9 < f);
+    }
 }

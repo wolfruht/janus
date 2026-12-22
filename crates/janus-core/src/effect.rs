@@ -96,6 +96,11 @@ pub enum Effect {
     },
     /// Großschrift-Fenster schließen.
     LargePrintClose,
+    /// Übungsfenster zeigen oder auffrischen (für Trainer und Lehrer, die
+    /// mitsehen): welche Übung, welche Tasten, Anleitung, Rückmeldung.
+    Exercise(Box<ExerciseView>),
+    /// Übungsfenster schließen.
+    ExerciseClose,
     /// Geänderte Einstellungen in settings.ini speichern (z. B. nach einer
     /// Tastenkombination, die eine Einstellung umschaltet).
     SaveSettings(Box<crate::settings::Settings>),
@@ -118,4 +123,40 @@ pub enum Effect {
     ReloadExtensions,
     /// Janus beenden.
     Quit,
+}
+
+/// Was das Übungsfenster zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExerciseView {
+    /// Nummer der Übung, ab 1; 0 = fertig.
+    pub step: usize,
+    pub total: usize,
+    /// Die gesuchten Tasten, zum Beispiel „Janus + T“.
+    pub keys: String,
+    /// Die Anleitung, wie Janus sie vorliest.
+    pub instruction: String,
+    /// Rückmeldung zum letzten Versuch („Richtig.“ / „Nicht ganz …“).
+    pub feedback: String,
+    /// `Some(true)` richtig, `Some(false)` falsch, `None` noch kein Versuch.
+    pub ok: Option<bool>,
+}
+
+impl ExerciseView {
+    /// Eine Zeile für das Fenster (Tabulator-getrennt, ohne Zeilenumbrüche).
+    pub fn to_line(&self) -> String {
+        let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+        format!(
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            self.step,
+            self.total,
+            clean(&self.keys),
+            clean(&self.instruction),
+            clean(&self.feedback),
+            match self.ok {
+                Some(true) => "1",
+                Some(false) => "0",
+                None => "-",
+            }
+        )
+    }
 }

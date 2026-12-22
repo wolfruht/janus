@@ -426,8 +426,8 @@ pub fn context_help(state: &State) -> Vec<Effect> {
         Some(_) => {
             parts.push(
                 tr(
-                    "Du bist im Fokusmodus: Die Tasten gehen an das Programm. Escape oder Janus plus Leertaste führt zurück in den Lesemodus.",
-                    "You are in focus mode: keys go to the program. Escape or Janus plus Space returns to browse mode.",
+                    "Du bist im Fokusmodus: Die Tasten gehen an das Programm. Escape führt zurück in den Lesemodus, Janus plus Leertaste liest Bereich für Bereich.",
+                    "You are in focus mode: keys go to the program. Escape returns to browse mode, Janus plus Space reads region by region.",
                 )
                 .into(),
             );
@@ -523,6 +523,8 @@ fn focus_tip(state: &State) -> Option<&'static str> {
 struct Step {
     de: &'static str,
     en: &'static str,
+    /// Die gesuchten Tasten fürs Übungsfenster (deutsch, englisch).
+    keys: (&'static str, &'static str),
     /// Gesuchter Befehl; `None` = letzter Schritt, nur Ansage.
     expect: Option<Command>,
 }
@@ -535,46 +537,55 @@ const STEPS: &[Step] = &[
         en: "Welcome to Janus. The Janus key is Caps Lock or Insert. \
              You hold it and press another key. Escape ends the introduction at any time. \
              First exercise: press Janus plus T to hear the window title.",
+        keys: ("Janus + T", "Janus + T"),
         expect: Some(Command::ReadTitle),
     },
     Step {
         de: "Drück Janus plus Tab. Janus sagt dir, wo der Fokus gerade ist.",
         en: "Press Janus plus Tab. Janus tells you where the focus is.",
+        keys: ("Janus + Tab", "Janus + Tab"),
         expect: Some(Command::ReadFocus),
     },
     Step {
         de: "Mit Janus plus Pfeil rechts gehst du zum nächsten Objekt im Fenster, auch zu Dingen, die Tab nicht erreicht. Probier es.",
         en: "Janus plus Right arrow moves to the next object in the window, even to things Tab cannot reach. Try it.",
+        keys: ("Janus + Pfeil rechts", "Janus + Right arrow"),
         expect: Some(Command::NextObject),
     },
     Step {
         de: "Janus plus P sagt dir, wo das aktuelle Element im Fenster liegt, zum Beispiel oben links. P wie Position. Probier es.",
         en: "Janus plus P tells you where the current element is in the window, for example top left. P for position. Try it.",
+        keys: ("Janus + P", "Janus + P"),
         expect: Some(Command::ReportLocation),
     },
     Step {
         de: "Janus plus Leertaste schaltet den Lesemodus: Dann liest du mit den Pfeilen Element für Element. Drück Janus plus Leertaste.",
         en: "Janus plus Space switches browse mode: then you read element by element with the arrows. Press Janus plus Space.",
+        keys: ("Janus + Leertaste", "Janus + Space"),
         expect: Some(Command::ToggleBrowseMode),
     },
     Step {
         de: "Janus plus Strg plus Leertaste liest gleich das ganze Fenster und alles vor. Steuerung hält das Vorlesen an. Probier es.",
         en: "Janus plus Control plus Space reads the whole window and everything in it. Control stops reading. Try it.",
+        keys: ("Janus + Strg + Leertaste", "Janus + Ctrl + Space"),
         expect: Some(Command::ForceBrowseMode),
     },
     Step {
         de: "Janus plus K schaltet die Tastaturhilfe ein. Dann sagt Janus zu jeder Taste, was sie tut, ohne sie auszuführen. Drück Janus plus K.",
         en: "Janus plus K turns on keyboard help. Janus then says what each key does without running it. Press Janus plus K.",
+        keys: ("Janus + K", "Janus + K"),
         expect: Some(Command::ToggleKeyHelp),
     },
     Step {
         de: "Drück ein paar Tasten und hör zu. Wenn du fertig bist, schalte die Tastaturhilfe mit Janus plus K wieder aus.",
         en: "Press a few keys and listen. When you are done, turn keyboard help off again with Janus plus K.",
+        keys: ("Janus + K", "Janus + K"),
         expect: Some(Command::ToggleKeyHelp),
     },
     Step {
         de: "Janus plus F1 sagt dir jederzeit, was du gerade tun kannst. Probier es.",
         en: "Janus plus F1 tells you at any time what you can do right now. Try it.",
+        keys: ("Janus + F1", "Janus + F1"),
         expect: Some(Command::ContextHelp),
     },
     Step {
@@ -588,6 +599,7 @@ const STEPS: &[Step] = &[
              Janus plus V takes a voice command, \
              Janus plus Q quits Janus. Janus plus E starts these exercises again, \
              you also find them in the start menu as Janus Exercises.",
+        keys: ("", ""),
         expect: None,
     },
 ];
@@ -599,11 +611,31 @@ const PRAISE: [(&str, &str); 4] = [
     ("Genau.", "Exactly."),
 ];
 
+/// Anzahl der Übungen (Schritte mit gesuchtem Befehl).
+fn exercise_count() -> usize {
+    STEPS.iter().filter(|s| s.expect.is_some()).count()
+}
+
+/// Was das Übungsfenster für diesen Schritt zeigt.
+fn exercise_view(step: usize, feedback: &str, ok: Option<bool>) -> Effect {
+    let s = STEPS.get(step);
+    let done = s.map_or(true, |s| s.expect.is_none());
+    Effect::Exercise(Box::new(crate::effect::ExerciseView {
+        step: if done { 0 } else { step + 1 },
+        total: exercise_count(),
+        keys: s.map_or("", |s| tr(s.keys.0, s.keys.1)).to_string(),
+        instruction: s.map_or("", |s| tr(s.de, s.en)).to_string(),
+        feedback: feedback.to_string(),
+        ok,
+    }))
+}
+
 /// Janus+E: Einführung starten (oder von vorn beginnen).
 pub fn start_tutorial(state: &mut State) -> Vec<Effect> {
     state.tutorial = Some(0);
     vec![
         Effect::StopSpeech,
+        exercise_view(0, "", None),
         speak(tr(STEPS[0].de, STEPS[0].en), Priority::Interrupt),
     ]
 }
@@ -613,6 +645,7 @@ pub fn end_tutorial(state: &mut State) -> Vec<Effect> {
     state.tutorial = None;
     vec![
         Effect::StopSpeech,
+        Effect::ExerciseClose,
         speak(
             tr(
                 "Einführung beendet. Janus plus E startet sie wieder.",
@@ -638,17 +671,16 @@ pub fn tutorial_command(state: &mut State, cmd: Command) -> Option<Vec<Effect>> 
     }
     if expected != Some(cmd) {
         let hint = STEPS.get(step).map_or("", |s| tr(s.de, s.en));
+        let wrong = format!(
+            "{} {}",
+            tr("Nicht ganz, das war:", "Not quite, that was:"),
+            command_description(&cmd)
+        );
         return Some(vec![
             Effect::StopSpeech,
             Effect::Sound("error"),
-            speak(
-                format!(
-                    "{} {} {hint}",
-                    tr("Nicht ganz, das war:", "Not quite, that was:"),
-                    command_description(&cmd)
-                ),
-                Priority::Interrupt,
-            ),
+            exercise_view(step, &wrong, Some(false)),
+            speak(format!("{wrong} {hint}"), Priority::Interrupt),
         ]);
     }
     // Richtig: Befehl ausführen, damit man das Ergebnis hört, dann loben
@@ -658,6 +690,7 @@ pub fn tutorial_command(state: &mut State, cmd: Command) -> Option<Vec<Effect>> 
     let (pde, pen) = PRAISE[step % PRAISE.len()];
     let next_text = STEPS.get(next).map_or("", |s| tr(s.de, s.en));
     fx.push(Effect::Sound("page-loaded"));
+    fx.push(exercise_view(next, tr(pde, pen), Some(true)));
     fx.push(speak(
         format!("{} {next_text}", tr(pde, pen)),
         Priority::Normal,
@@ -702,6 +735,37 @@ mod tests {
 
     fn forwarded(fx: &[Effect]) -> bool {
         fx.iter().any(|e| matches!(e, Effect::ForwardKey { .. }))
+    }
+
+    fn exercise(fx: &[Effect]) -> Option<crate::effect::ExerciseView> {
+        fx.iter().find_map(|e| match e {
+            Effect::Exercise(v) => Some((**v).clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn exercise_window_follows_the_steps() {
+        crate::i18n::set_thread_language(Some(crate::i18n::Lang::De));
+        let mut s = State::new();
+        let v = exercise(&janus(&mut s, code::E, 0)).expect("Fenster");
+        assert_eq!(
+            (v.step, v.total, v.keys.as_str(), v.ok),
+            (1, 9, "Janus + T", None)
+        );
+        // Falsch: rot, gleiche Übung.
+        let v = exercise(&janus(&mut s, code::P, 10)).expect("Fenster");
+        assert_eq!((v.step, v.ok), (1, Some(false)));
+        assert!(v.feedback.starts_with("Nicht ganz"), "{}", v.feedback);
+        // Richtig: nächste Übung, grün.
+        let v = exercise(&janus(&mut s, code::T, 20)).expect("Fenster");
+        assert_eq!(
+            (v.step, v.keys.as_str(), v.ok),
+            (2, "Janus + Tab", Some(true))
+        );
+        // Escape schließt das Fenster.
+        let fx = tap(&mut s, code::ESC, 30);
+        assert!(fx.contains(&Effect::ExerciseClose), "{fx:?}");
     }
 
     #[test]
